@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.3.0
-// @description  通用影片延遲載入：辨識主要播放器、排除縮圖預覽，暫緩 HLS/DASH 播放清單並同步暫停 Loader 逾時計時器；可逐網域開關。
+// @version      0.3.1
+// @description  通用影片延遲載入：辨識主要播放器、排除縮圖預覽，暫緩 HLS/DASH 播放清單並配對 Loader 計時器；可逐網域開關。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -43,10 +43,9 @@
     const knownVideoRefByElement = new WeakMap();
     let networkHooksInstalled = false;
     let loaderTimerHooksInstalled = false;
-    let nextDeferredTimerId = -1;
-    const loaderTimeoutRecords = new Map();
-    const unclaimedLoaderTimeouts = [];
-    let flushLoaderTimeoutQueued = false;
+    const loaderTimerRecords = new Map();
+    const recentLoaderTimerRecords = [];
+    const MAX_RECENT_LOADER_TIMERS = 80;
 
     const elementProto = Element.prototype;
     const native = {
@@ -584,52 +583,67 @@
     }
 
 
-    function isLoaderTimeoutCallback(callback) {
-        if (typeof callback !== 'function') return false;
-        const name = String(callback.name || '');
-        return /loadtimeout/i.test(name);
+    function getCallerStackKey() {
+        const lines = String(new Error().stack || '').split('\n').slice(2, 6);
+        return lines.map(line => line
+            .trim()
+            .replace(/:\d+:\d+\)?$/, ')')
+            .replace(/:\d+\)?$/, ')')
+        ).join('\n');
     }
 
-    function activateLoaderTimeout(record) {
-        if (!record || record.cancelled || record.activated) return;
-        record.activated = true;
-        const wrapped = function (...args) {
-            loaderTimeoutRecords.delete(record.id);
-            record.nativeId = null;
+    function removeLoaderTimerRecord(record) {
+        if (!record) return;
+        if (loaderTimerRecords.get(record.id) === record) {
+            loaderTimerRecords.delete(record.id);
+        }
+        const index = recentLoaderTimerRecords.indexOf(record);
+        if (index >= 0) recentLoaderTimerRecords.splice(index, 1);
+    }
+
+    function makeLoaderTimerCallback(record) {
+        return function (...args) {
+            removeLoaderTimerRecord(record);
             if (record.cancelled) return;
-            return record.callback.apply(window, args);
+            return record.callback.apply(this, args);
         };
-        record.nativeId = native.setTimeout.call(window, wrapped, record.delay, ...record.args);
     }
 
     function cancelLoaderTimeout(record) {
         if (!record || record.cancelled) return;
         record.cancelled = true;
-        loaderTimeoutRecords.delete(record.id);
         if (record.nativeId !== null) {
             try { native.clearTimeout.call(window, record.nativeId); } catch (_) {}
             record.nativeId = null;
         }
+        removeLoaderTimerRecord(record);
     }
 
-    function flushUnclaimedLoaderTimeouts() {
-        flushLoaderTimeoutQueued = false;
-        for (const record of unclaimedLoaderTimeouts.splice(0)) {
-            if (!record.cancelled && !record.claimed) activateLoaderTimeout(record);
-        }
+    function activateLoaderTimeout(record) {
+        if (!record || record.cancelled || !record.paused) return;
+        record.nativeId = native.setTimeout.call(
+            window,
+            makeLoaderTimerCallback(record),
+            record.delay,
+            ...record.args
+        );
+        record.paused = false;
     }
 
-    function queueUnclaimedLoaderTimeoutFlush() {
-        if (flushLoaderTimeoutQueued) return;
-        flushLoaderTimeoutQueued = true;
-        Promise.resolve().then(flushUnclaimedLoaderTimeouts);
-    }
+    function claimLoaderTimeoutForCurrentRequest() {
+        const stackKey = getCallerStackKey();
+        const now = performance.now();
 
-    function claimLoaderTimeout() {
-        while (unclaimedLoaderTimeouts.length) {
-            const record = unclaimedLoaderTimeouts.pop();
-            if (!record || record.cancelled || record.claimed) continue;
+        for (let i = recentLoaderTimerRecords.length - 1; i >= 0; i--) {
+            const record = recentLoaderTimerRecords[i];
+            if (!record || record.cancelled || record.claimed || record.paused) continue;
+            if (now - record.createdAt > 250) continue;
+            if (!record.stackKey || record.stackKey !== stackKey) continue;
+
             record.claimed = true;
+            record.paused = true;
+            try { native.clearTimeout.call(window, record.nativeId); } catch (_) {}
+            record.nativeId = null;
             return record;
         }
         return null;
@@ -639,36 +653,58 @@
         if (loaderTimerHooksInstalled || !native.setTimeout || !native.clearTimeout) return;
         loaderTimerHooksInstalled = true;
 
+        // Track timers from the same caller stack as a manifest XHR; do not rely on minifiable Function.name.
         window.setTimeout = function (callback, delay, ...args) {
-            if (enabled && isLoaderTimeoutCallback(callback)) {
-                const record = {
-                    id: nextDeferredTimerId--,
-                    callback,
-                    delay: Math.max(0, Number(delay) || 0),
-                    args,
-                    claimed: false,
-                    activated: false,
-                    cancelled: false,
-                    nativeId: null,
-                };
-                loaderTimeoutRecords.set(record.id, record);
-                unclaimedLoaderTimeouts.push(record);
-                queueUnclaimedLoaderTimeoutFlush();
-                return record.id;
+            if (!enabled || typeof callback !== 'function') {
+                return native.setTimeout.call(this, callback, delay, ...args);
             }
-            return native.setTimeout.call(this, callback, delay, ...args);
+
+            const record = {
+                id: null,
+                nativeId: null,
+                callback,
+                delay: Math.max(0, Number(delay) || 0),
+                args,
+                stackKey: getCallerStackKey(),
+                createdAt: performance.now(),
+                claimed: false,
+                paused: false,
+                cancelled: false,
+            };
+
+            const id = native.setTimeout.call(
+                this,
+                makeLoaderTimerCallback(record),
+                delay,
+                ...args
+            );
+            record.id = id;
+            record.nativeId = id;
+            loaderTimerRecords.set(id, record);
+            recentLoaderTimerRecords.push(record);
+
+            while (recentLoaderTimerRecords.length > MAX_RECENT_LOADER_TIMERS) {
+                const oldest = recentLoaderTimerRecords.shift();
+                if (oldest && !oldest.claimed) removeLoaderTimerRecord(oldest);
+            }
+
+            return id;
         };
 
         window.clearTimeout = function (id) {
-            const record = loaderTimeoutRecords.get(id);
+            const record = loaderTimerRecords.get(id);
             if (record) {
-                cancelLoaderTimeout(record);
+                if (record.nativeId !== null) {
+                    try { native.clearTimeout.call(this, record.nativeId); } catch (_) {}
+                    record.nativeId = null;
+                }
+                record.cancelled = true;
+                removeLoaderTimerRecord(record);
                 return;
             }
             return native.clearTimeout.call(this, id);
         };
     }
-
 
     function installNetworkHooks() {
         if (networkHooksInstalled) return;
@@ -695,15 +731,15 @@
                 }
 
                 const video = choosePrimaryVideoForRequest(requestURL);
-                if (!video || hasPendingNetwork(video)) {
+                if (!video) {
+                    console.info('[Video Lazy Load] m3u8/Fetch 未暫緩：無法辨識主要播放器', requestURL);
                     return native.fetch.apply(this, arguments);
                 }
 
                 const signal = (init && init.signal) || (requestObject && requestObject.signal) || null;
                 if (signal && signal.aborted) return native.fetch.apply(this, arguments);
 
-                const timeoutRecord = claimLoaderTimeout();
-                if (!timeoutRecord) return native.fetch.apply(this, arguments);
+                const timeoutRecord = null;
 
                 const savedInit = init && typeof init === 'object' ? Object.assign({}, init) : init;
 
@@ -756,12 +792,17 @@
                 const info = xhrRequestInfo.get(this);
                 if (enabled && info && info.async && isManifestRequest(info.url)) {
                     const video = choosePrimaryVideoForRequest(info.url);
-                    const timeoutRecord = video && !hasPendingNetwork(video) ? claimLoaderTimeout() : null;
-                    if (video && !hasPendingNetwork(video) && timeoutRecord) {
-                        const record = { kind: 'xhr', video, xhr: this, body, timeoutRecord, active: true };
-                        registerPendingNetworkRecord(record);
-                        console.debug('[Video Lazy Load] 暫緩 XHR 播放清單請求');
-                        return;
+                    if (video) {
+                        const timeoutRecord = claimLoaderTimeoutForCurrentRequest();
+                        if (timeoutRecord) {
+                            const record = { kind: 'xhr', video, xhr: this, body, timeoutRecord, active: true };
+                            registerPendingNetworkRecord(record);
+                            console.debug('[Video Lazy Load] 暫緩 XHR 播放清單請求（已配對同一呼叫堆疊的計時器）');
+                            return;
+                        }
+                        console.info('[Video Lazy Load] m3u8/XHR 未暫緩：未找到同一呼叫堆疊的計時器', info.url);
+                    } else {
+                        console.info('[Video Lazy Load] m3u8/XHR 未暫緩：無法辨識主要播放器', info.url);
                     }
                 }
                 return native.xhrSend.apply(this, arguments);
