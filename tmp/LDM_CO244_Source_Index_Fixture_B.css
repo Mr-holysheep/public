@@ -1,0 +1,5 @@
+@property --ldm-co244-b {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: rgb(52, 68, 84);
+}
