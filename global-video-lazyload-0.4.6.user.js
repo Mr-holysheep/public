@@ -65,6 +65,7 @@
     const PLYR_POSTER_STYLE_ID = 'vll-poster-fallback-style';
     const posterBoundVideos = new WeakSet();
     const posterImageByVideo = new WeakMap();
+    const posterImageEventsBound = new WeakSet();
     let posterFallbackStyleInstalled = false;
 
     const elementProto = Element.prototype;
@@ -216,23 +217,38 @@
                 image.style.setProperty('pointer-events', 'none', 'important');
                 image.style.setProperty('background', 'transparent', 'important');
 
-                image.addEventListener('load', () => {
-                    console.debug('[Video Lazy Load] 一般播放器封面圖片已載入', image.currentSrc || image.src);
-                    updatePlyrPosterVisibility(video);
-                }, { once: true });
-
-                image.addEventListener('error', () => {
-                    console.warn('[Video Lazy Load] 一般播放器封面圖片載入失敗', image.currentSrc || image.src);
-                }, { once: true });
-
                 wrapper.appendChild(image);
             }
             posterImageByVideo.set(video, image);
         }
 
+        if (!posterImageEventsBound.has(image)) {
+            posterImageEventsBound.add(image);
+            image.addEventListener('load', () => {
+                const loadedURL = image.currentSrc || image.src;
+                if (image.dataset.vllLoadedLoggedURL !== loadedURL) {
+                    image.dataset.vllLoadedLoggedURL = loadedURL;
+                    console.debug('[Video Lazy Load] 一般播放器封面圖片已載入', loadedURL);
+                }
+                updatePlyrPosterVisibility(video);
+            });
+            image.addEventListener('error', () => {
+                console.warn('[Video Lazy Load] 一般播放器封面圖片載入失敗', image.currentSrc || image.src);
+            });
+        }
+
         if (image.dataset.vllPosterUrl !== posterURL) {
             image.dataset.vllPosterUrl = posterURL;
             image.src = posterURL;
+        }
+
+        // SPA 導航時可能沿用已載入的圖片節點；補記已完成的載入狀態。
+        if (image.complete && image.naturalWidth > 0) {
+            const loadedURL = image.currentSrc || image.src;
+            if (image.dataset.vllLoadedLoggedURL !== loadedURL) {
+                image.dataset.vllLoadedLoggedURL = loadedURL;
+                console.debug('[Video Lazy Load] 一般播放器封面圖片已載入', loadedURL);
+            }
         }
 
         bindPlyrPosterEvents(video);
