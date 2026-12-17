@@ -241,9 +241,13 @@
                 return !!event;
             });
             let eventNameOrder = [];
+            let seenLayerNames = new Set();
             for(let event of diagnostic.probeEvents) {
                 for(let name of event.names || []) {
-                    if(expectedLayerNames.includes(name)) eventNameOrder.push(name);
+                    if(expectedLayerNames.includes(name) && !seenLayerNames.has(name)) {
+                        seenLayerNames.add(name);
+                        eventNameOrder.push(name);
+                    }
                 }
             }
             report.eventNameOrder = eventNameOrder;
