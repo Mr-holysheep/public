@@ -74,6 +74,24 @@
         }
     }
 
+    function hasLdmOutputRule() {
+        if(!target) return false;
+        let sheets = [];
+        try { sheets = Array.from(document.adoptedStyleSheets || []); } catch(error) {}
+        for(let sheet of sheets) {
+            try {
+                let rules = sheet.cssRules;
+                if(!rules?.length ||
+                    !rules[0]?.style?.getPropertyValue("--ldm-output-sheet-marker").trim().startsWith("ldm-output-sheet-v1-")) continue;
+                for(let rule of rules) {
+                    if(rule?.selectorText?.includes("#" + target.id) &&
+                        rule.style?.getPropertyValue("color")) return true;
+                }
+            } catch(error) {}
+        }
+        return false;
+    }
+
     function waitFor(predicate,label) {
         return (async () => {
             while(!cancelled && Date.now() < deadline) {
@@ -164,7 +182,7 @@
             style.textContent = [
                 '@property ' + propertyName + ' { syntax: "<length>"; inherits: false; initial-value: 11px; }',
                 '#ldm-co246-host-' + token + ' { ' + propertyName + ': 22px; }',
-                '#ldm-co246-target-' + token + ' { display: block; }'
+                '#ldm-co246-target-' + token + ' { display: block; color: rgb(17, 34, 51) !important; }'
             ].join("\n");
 
             (document.body || document.documentElement).append(host);
@@ -177,7 +195,9 @@
             report.initialValue = initialValue;
             report.checks.initialRegisteredValue = initialValue === "11px";
 
-            await delay(350);
+            await waitFor(() => hasLdmOutputRule(),"LDM output rule for the injected target selector");
+            report.checks.initialLdmOutputReady = true;
+            await delay(100);
             let propertyRule = style.sheet?.cssRules?.[0];
             report.propertyRule = propertyRule ? {
                 constructorName:propertyRule.constructor?.name || null,
