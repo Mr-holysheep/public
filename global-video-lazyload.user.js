@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.4.1
-// @description  通用影片延遲載入：以 script load 與輪詢確保掛接 Hls.js loadSource，排除縮圖預覽並保留 Fetch/XHR 後備攔截；可逐網域開關。
+// @version      0.4.2
+// @description  通用影片延遲載入：診斷 Hls.js 全域掛接狀態，排除縮圖預覽並保留 Fetch/XHR 後備攔截；可逐網域開關。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -51,6 +51,8 @@
     let hlsGlobalHookInstalled = false;
     let hlsDiscoveryStartedAt = 0;
     let hlsDiscoveryTimer = null;
+    let hlsScriptLoadSeen = false;
+    let hlsFinalDiagnosticLogged = false;
     let networkHooksInstalled = false;
     let loaderTimerHooksInstalled = false;
     const loaderTimerRecords = new Map();
@@ -775,6 +777,36 @@
         return true;
     }
 
+    function describeHlsGlobal() {
+        let value;
+        let descriptor;
+        try {
+            value = window.Hls;
+            descriptor = Object.getOwnPropertyDescriptor(window, 'Hls');
+        } catch (error) {
+            return { readError: String(error) };
+        }
+
+        const prototype = value && (typeof value === 'function' ? value.prototype : value.default && value.default.prototype);
+        return {
+            typeofWindowHls: typeof value,
+            hasValue: !!value,
+            version: value && (value.version || value.VERSION || (value.default && (value.default.version || value.default.VERSION))) || null,
+            descriptor: descriptor ? {
+                configurable: descriptor.configurable,
+                enumerable: descriptor.enumerable,
+                hasGetter: typeof descriptor.get === 'function',
+                hasSetter: typeof descriptor.set === 'function',
+                valueType: typeof descriptor.value,
+            } : null,
+            defaultType: value && typeof value.default,
+            prototypeType: prototype && typeof prototype,
+            attachMediaType: prototype && typeof prototype.attachMedia,
+            loadSourceType: prototype && typeof prototype.loadSource,
+            keys: value && typeof value === 'object' ? Object.keys(value).slice(0, 15) : null,
+        };
+    }
+
     function tryPatchCurrentHls(source = 'discovery') {
         let candidates = [];
         try {
@@ -801,7 +833,13 @@
 
         if (performance.now() - hlsDiscoveryStartedAt >= 60000) {
             hlsDiscoveryTimer = null;
-            console.warn('[Video Lazy Load] 60 秒內未找到可掛接的 window.Hls；此頁將僅使用 Fetch/XHR 後備攔截');
+            if (!hlsFinalDiagnosticLogged) {
+                hlsFinalDiagnosticLogged = true;
+                console.warn('[Video Lazy Load][診斷] 60 秒內未能掛接 Hls.js', {
+                    scriptLoadSeen: hlsScriptLoadSeen,
+                    global: describeHlsGlobal(),
+                });
+            }
             return;
         }
 
@@ -839,6 +877,11 @@
             console.info('[Video Lazy Load] window.Hls 已存在不可設定的空全域屬性，啟用載入事件與輪詢偵測');
         }
 
+        console.info('[Video Lazy Load][診斷] Hls.js 掛接監視已啟動', {
+            initialGlobal: describeHlsGlobal(),
+            scriptDescriptorConfigurable: !descriptor || descriptor.configurable !== false,
+        });
+
         // The load event fires after an external script executes. This catches UMD globals
         // declared as non-configurable window properties before the library assigns its constructor.
         document.addEventListener('load', event => {
@@ -846,6 +889,11 @@
             if (!(target instanceof HTMLScriptElement)) return;
             const src = String(target.src || target.getAttribute('src') || '');
             if (/hls(?:\.min)?\.js(?:[?#]|$)/i.test(src)) {
+                hlsScriptLoadSeen = true;
+                console.info('[Video Lazy Load][診斷] 偵測到 Hls.js script load 事件', {
+                    src,
+                    global: describeHlsGlobal(),
+                });
                 tryPatchCurrentHls('script-load:' + src);
             }
         }, true);
