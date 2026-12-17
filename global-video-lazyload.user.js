@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.2.0
-// @description  通用影片延遲載入：排除縮圖預覽，並延後 HLS/DASH 播放清單的 Fetch/XHR 請求；可逐網域啟用/停用。
+// @version      0.3.0
+// @description  通用影片延遲載入：辨識主要播放器、排除縮圖預覽，暫緩 HLS/DASH 播放清單並同步暫停 Loader 逾時計時器；可逐網域開關。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -42,7 +42,11 @@
     const knownVideoRefs = new Set();
     const knownVideoRefByElement = new WeakMap();
     let networkHooksInstalled = false;
-    let lastPreviewPointerAt = 0;
+    let loaderTimerHooksInstalled = false;
+    let nextDeferredTimerId = -1;
+    const loaderTimeoutRecords = new Map();
+    const unclaimedLoaderTimeouts = [];
+    let flushLoaderTimeoutQueued = false;
 
     const elementProto = Element.prototype;
     const native = {
@@ -68,6 +72,8 @@
         xhrSend: typeof XMLHttpRequest !== 'undefined' ? XMLHttpRequest.prototype.send : null,
         xhrAbort: typeof XMLHttpRequest !== 'undefined' ? XMLHttpRequest.prototype.abort : null,
         documentCreateElement: typeof Document !== 'undefined' ? Document.prototype.createElement : null,
+        setTimeout: window.setTimeout,
+        clearTimeout: window.clearTimeout,
     };
 
     function isVideo(element) {
@@ -431,15 +437,28 @@
     }
 
     function choosePrimaryVideoForRequest(requestURL) {
-        const candidates = collectVideoCandidates();
+        const allVideos = new Set();
+        try {
+            for (const video of document.querySelectorAll('video')) allVideos.add(video);
+        } catch (_) {}
+        for (const ref of Array.from(knownVideoRefs)) {
+            const video = ref.deref();
+            if (video) allVideos.add(video);
+            else knownVideoRefs.delete(ref);
+        }
+
+        const candidates = Array.from(allVideos)
+            .map(video => ({ video, score: getVideoScore(video), area: getVideoArea(video) }))
+            .filter(item => item.score >= 4);
         if (!candidates.length) return null;
 
         let decodedURL = String(requestURL).toLowerCase();
         try { decodedURL = decodeURIComponent(decodedURL); } catch (_) {}
 
-        const matched = candidates.filter(item =>
-            getVideoIdentityTokens(item.video).some(token => decodedURL.includes(token))
-        );
+        const matchesURL = video => getVideoIdentityTokens(video).some(token => decodedURL.includes(token));
+        const previewMatches = Array.from(allVideos).filter(video => isThumbnailPreview(video) && matchesURL(video));
+        const matched = candidates.filter(item => matchesURL(item.video));
+        if (previewMatches.length && matched.length === 0) return null;
         if (matched.length === 1) return matched[0].video;
         if (matched.length > 1) {
             matched.sort((a, b) => b.score - a.score || b.area - a.area);
@@ -480,9 +499,10 @@
         return !!(list && list.some(record => record.active));
     }
 
-    function removePendingNetworkRecord(record) {
+    function removePendingNetworkRecord(record, keepTimeout = false) {
         if (!record || !record.active) return;
         record.active = false;
+        if (!keepTimeout && record.timeoutRecord) cancelLoaderTimeout(record.timeoutRecord);
         pendingNetworkRecords.delete(record);
 
         if (record.signal && record.abortHandler) {
@@ -510,13 +530,16 @@
 
     function releaseNetworkRecord(record) {
         if (!record || !record.active) return;
-        removePendingNetworkRecord(record);
+        removePendingNetworkRecord(record, true);
+        if (record.timeoutRecord) activateLoaderTimeout(record.timeoutRecord);
 
         if (record.kind === 'xhr') {
             try {
                 if (record.xhr.readyState === XMLHttpRequest.OPENED) {
                     native.xhrSend.call(record.xhr, record.body);
-                    console.debug('[Video Lazy Load] 已放行 XHR 播放清單請求');
+                    console.debug('[Video Lazy Load] 已放行 XHR 播放清單請求（逾時計時同步啟動）');
+                } else if (record.timeoutRecord) {
+                    cancelLoaderTimeout(record.timeoutRecord);
                 }
             } catch (error) {
                 console.warn('[Video Lazy Load] XHR 播放清單放行失敗', error);
@@ -543,10 +566,6 @@
         for (const record of Array.from(pendingNetworkRecords)) releaseNetworkRecord(record);
     }
 
-    function recentPreviewInteraction() {
-        return Date.now() - lastPreviewPointerAt < 1800;
-    }
-
     function findPlayerVideoFromTarget(target) {
         if (!target || !target.closest) return null;
 
@@ -564,9 +583,97 @@
         return videos[0];
     }
 
+
+    function isLoaderTimeoutCallback(callback) {
+        if (typeof callback !== 'function') return false;
+        const name = String(callback.name || '');
+        return /loadtimeout/i.test(name);
+    }
+
+    function activateLoaderTimeout(record) {
+        if (!record || record.cancelled || record.activated) return;
+        record.activated = true;
+        const wrapped = function (...args) {
+            loaderTimeoutRecords.delete(record.id);
+            record.nativeId = null;
+            if (record.cancelled) return;
+            return record.callback.apply(window, args);
+        };
+        record.nativeId = native.setTimeout.call(window, wrapped, record.delay, ...record.args);
+    }
+
+    function cancelLoaderTimeout(record) {
+        if (!record || record.cancelled) return;
+        record.cancelled = true;
+        loaderTimeoutRecords.delete(record.id);
+        if (record.nativeId !== null) {
+            try { native.clearTimeout.call(window, record.nativeId); } catch (_) {}
+            record.nativeId = null;
+        }
+    }
+
+    function flushUnclaimedLoaderTimeouts() {
+        flushLoaderTimeoutQueued = false;
+        for (const record of unclaimedLoaderTimeouts.splice(0)) {
+            if (!record.cancelled && !record.claimed) activateLoaderTimeout(record);
+        }
+    }
+
+    function queueUnclaimedLoaderTimeoutFlush() {
+        if (flushLoaderTimeoutQueued) return;
+        flushLoaderTimeoutQueued = true;
+        Promise.resolve().then(flushUnclaimedLoaderTimeouts);
+    }
+
+    function claimLoaderTimeout() {
+        while (unclaimedLoaderTimeouts.length) {
+            const record = unclaimedLoaderTimeouts.pop();
+            if (!record || record.cancelled || record.claimed) continue;
+            record.claimed = true;
+            return record;
+        }
+        return null;
+    }
+
+    function installLoaderTimerHooks() {
+        if (loaderTimerHooksInstalled || !native.setTimeout || !native.clearTimeout) return;
+        loaderTimerHooksInstalled = true;
+
+        window.setTimeout = function (callback, delay, ...args) {
+            if (enabled && isLoaderTimeoutCallback(callback)) {
+                const record = {
+                    id: nextDeferredTimerId--,
+                    callback,
+                    delay: Math.max(0, Number(delay) || 0),
+                    args,
+                    claimed: false,
+                    activated: false,
+                    cancelled: false,
+                    nativeId: null,
+                };
+                loaderTimeoutRecords.set(record.id, record);
+                unclaimedLoaderTimeouts.push(record);
+                queueUnclaimedLoaderTimeoutFlush();
+                return record.id;
+            }
+            return native.setTimeout.call(this, callback, delay, ...args);
+        };
+
+        window.clearTimeout = function (id) {
+            const record = loaderTimeoutRecords.get(id);
+            if (record) {
+                cancelLoaderTimeout(record);
+                return;
+            }
+            return native.clearTimeout.call(this, id);
+        };
+    }
+
+
     function installNetworkHooks() {
         if (networkHooksInstalled) return;
         networkHooksInstalled = true;
+        installLoaderTimerHooks();
 
         // Track detached videos created by scripts; HLS libraries may request a manifest before appendChild completes.
         if (native.documentCreateElement) {
@@ -583,7 +690,7 @@
 
                 const requestObject = typeof Request !== 'undefined' && input instanceof Request ? input : null;
                 const requestURL = requestObject ? requestObject.url : String(input);
-                if (!isManifestRequest(requestURL) || recentPreviewInteraction()) {
+                if (!isManifestRequest(requestURL)) {
                     return native.fetch.apply(this, arguments);
                 }
 
@@ -594,6 +701,9 @@
 
                 const signal = (init && init.signal) || (requestObject && requestObject.signal) || null;
                 if (signal && signal.aborted) return native.fetch.apply(this, arguments);
+
+                const timeoutRecord = claimLoaderTimeout();
+                if (!timeoutRecord) return native.fetch.apply(this, arguments);
 
                 const savedInit = init && typeof init === 'object' ? Object.assign({}, init) : init;
 
@@ -607,6 +717,7 @@
                         resolve,
                         reject,
                         signal,
+                        timeoutRecord,
                         abortHandler: null,
                         active: true,
                     };
@@ -643,10 +754,11 @@
 
             XMLHttpRequest.prototype.send = function (body) {
                 const info = xhrRequestInfo.get(this);
-                if (enabled && info && info.async && isManifestRequest(info.url) && !recentPreviewInteraction()) {
+                if (enabled && info && info.async && isManifestRequest(info.url)) {
                     const video = choosePrimaryVideoForRequest(info.url);
-                    if (video && !hasPendingNetwork(video)) {
-                        const record = { kind: 'xhr', video, xhr: this, body, active: true };
+                    const timeoutRecord = video && !hasPendingNetwork(video) ? claimLoaderTimeout() : null;
+                    if (video && !hasPendingNetwork(video) && timeoutRecord) {
+                        const record = { kind: 'xhr', video, xhr: this, body, timeoutRecord, active: true };
                         registerPendingNetworkRecord(record);
                         console.debug('[Video Lazy Load] 暫緩 XHR 播放清單請求');
                         return;
@@ -663,17 +775,6 @@
                 };
             }
         }
-
-        // Pointer interaction with a player releases its pending playlist. Hovering thumbnail previews does not.
-        document.addEventListener('pointerover', event => {
-            const target = event.target;
-            if (!target || !target.closest) return;
-            const directVideo = target.closest('video');
-            const previewContainer = target.closest('[class*="thumbnail"], [class*="thumb"], [class*="teaser"], [class*="preview"]');
-            if ((directVideo && isThumbnailPreview(directVideo)) || previewContainer) {
-                lastPreviewPointerAt = Date.now();
-            }
-        }, true);
 
         document.addEventListener('pointerdown', event => {
             const video = findPlayerVideoFromTarget(event.target);
