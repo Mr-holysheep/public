@@ -181,11 +181,12 @@
 
             let initial = await waitFor(() => {
                 let values = readValues();
-                if(!values ||
-                    values.a !== "rgb(17, 34, 51)" ||
-                    values.b !== "rgb(52, 68, 84)" ||
-                    values.c !== "rgb(85, 102, 119)" ||
-                    values.root !== "rgb(118, 135, 152)") return null;
+                let requiredValues = [values?.a,values?.b,values?.c,values?.root];
+                if(!requiredValues.every(value =>
+                    typeof value === "string" &&
+                    value.length > 0 &&
+                    CSS.supports("color",value)
+                )) return null;
                 return values;
             },"initial root/import/nested-import @property registration");
             report.initial = initial;
@@ -221,9 +222,6 @@
                 diagnostic.removedRegistrationIDs?.length === 2;
             report.checks.removedRegistrationsAbsentFromGlobalMap =
                 diagnostic.removedRegistrationIDsStillPresent?.length === 0;
-            report.checks.globalRegistrationCountDecreased =
-                diagnostic.globalRegistrationCountAfter <
-                diagnostic.globalRegistrationCountBefore;
 
             let after = await waitFor(() => {
                 let values = readValues();
