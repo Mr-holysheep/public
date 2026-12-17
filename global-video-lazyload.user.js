@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.4.2
-// @description  通用影片延遲載入：診斷 Hls.js 全域掛接狀態，排除縮圖預覽並保留 Fetch/XHR 後備攔截；可逐網域開關。
+// @version      0.4.3
+// @description  明確透過 unsafeWindow 掛接頁面主世界的 Hls.js，排除縮圖預覽並保留 Fetch/XHR 後備攔截；可逐網域開關。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -10,11 +10,14 @@
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @grant        GM_unregisterMenuCommand
+// @grant        unsafeWindow
 // ==/UserScript==
 
 (() => {
     'use strict';
 
+    const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+    const pageDocument = pageWindow.document || document;
     const hostname = location.hostname || 'unknown-host';
     const storageKey = `globalVideoLazyLoad.enabled:${hostname}`;
     const DEFAULT_ENABLED = false;
@@ -88,11 +91,13 @@
     };
 
     function isVideo(element) {
-        return typeof HTMLVideoElement !== 'undefined' && element instanceof HTMLVideoElement;
+        const VideoConstructor = pageWindow.HTMLVideoElement || HTMLVideoElement;
+        return typeof VideoConstructor !== 'undefined' && element instanceof VideoConstructor;
     }
 
     function isSource(element) {
-        return typeof HTMLSourceElement !== 'undefined' && element instanceof HTMLSourceElement;
+        const SourceConstructor = pageWindow.HTMLSourceElement || HTMLSourceElement;
+        return typeof SourceConstructor !== 'undefined' && element instanceof SourceConstructor;
     }
 
     function getOwnerVideo(element) {
@@ -781,14 +786,22 @@
         let value;
         let descriptor;
         try {
-            value = window.Hls;
-            descriptor = Object.getOwnPropertyDescriptor(window, 'Hls');
+            value = pageWindow.Hls;
+            descriptor = Object.getOwnPropertyDescriptor(pageWindow, 'Hls');
         } catch (error) {
             return { readError: String(error) };
         }
 
         const prototype = value && (typeof value === 'function' ? value.prototype : value.default && value.default.prototype);
+        let userscriptWorldHls;
+        try { userscriptWorldHls = window.Hls; } catch (_) {}
+        let sandboxMode = 'unavailable';
+        try { sandboxMode = typeof GM_info !== 'undefined' ? GM_info.sandboxMode : 'GM_info unavailable'; } catch (_) {}
+
         return {
+            sandboxMode,
+            sameWindowObject: window === pageWindow,
+            userscriptWorldHlsType: typeof userscriptWorldHls,
             typeofWindowHls: typeof value,
             hasValue: !!value,
             version: value && (value.version || value.VERSION || (value.default && (value.default.version || value.default.VERSION))) || null,
@@ -810,7 +823,7 @@
     function tryPatchCurrentHls(source = 'discovery') {
         let candidates = [];
         try {
-            const value = window.Hls;
+            const value = pageWindow.Hls;
             if (value) candidates.push(value);
             if (value && value.default) candidates.push(value.default);
         } catch (_) {}
@@ -851,15 +864,15 @@
         hlsGlobalHookInstalled = true;
         hlsDiscoveryStartedAt = performance.now();
 
-        const descriptor = Object.getOwnPropertyDescriptor(window, 'Hls');
+        const descriptor = Object.getOwnPropertyDescriptor(pageWindow, 'Hls');
         let currentValue;
-        try { currentValue = window.Hls; } catch (_) {}
+        try { currentValue = pageWindow.Hls; } catch (_) {}
 
         if (currentValue) patchHlsConstructor(currentValue);
 
         if (!descriptor || descriptor.configurable !== false) {
             try {
-                Object.defineProperty(window, 'Hls', {
+                Object.defineProperty(pageWindow, 'Hls', {
                     configurable: true,
                     enumerable: descriptor ? descriptor.enumerable : true,
                     get() {
@@ -884,9 +897,10 @@
 
         // The load event fires after an external script executes. This catches UMD globals
         // declared as non-configurable window properties before the library assigns its constructor.
-        document.addEventListener('load', event => {
+        pageDocument.addEventListener('load', event => {
             const target = event.target;
-            if (!(target instanceof HTMLScriptElement)) return;
+            const ScriptElement = pageWindow.HTMLScriptElement || HTMLScriptElement;
+            if (!(target instanceof ScriptElement)) return;
             const src = String(target.src || target.getAttribute('src') || '');
             if (/hls(?:\.min)?\.js(?:[?#]|$)/i.test(src)) {
                 hlsScriptLoadSeen = true;
