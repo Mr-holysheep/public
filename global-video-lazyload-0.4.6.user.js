@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.4.6
-// @description  Hls.js 延遲載入、排除縮圖預覽；一般播放器使用原生 poster，Plyr 使用封面圖層；可逐網域開關。
+// @version      0.4.7
+// @description  Hls.js 延遲載入、排除縮圖預覽；一般播放器與 Plyr 均以 no-CORS 圖片圖層顯示封面；可逐網域開關。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -65,7 +65,6 @@
     const PLYR_POSTER_STYLE_ID = 'vll-poster-fallback-style';
     const posterBoundVideos = new WeakSet();
     const posterImageByVideo = new WeakMap();
-    const nativePosterByVideo = new WeakMap();
     let posterFallbackStyleInstalled = false;
 
     const elementProto = Element.prototype;
@@ -178,31 +177,81 @@
     }
 
     function ensureNativeVideoPoster(video, posterURL) {
-        const currentPoster = native.getAttribute.call(video, 'poster');
-        const previouslyManagedPoster = nativePosterByVideo.get(video) || '';
+        // 保留網站自行設定的原生 poster；本腳本只補 data-poster 的情況。
+        if (native.getAttribute.call(video, 'poster')) return false;
 
-        // 不覆蓋網站自己設定的 poster；只管理空值或本腳本先前套用的值。
-        if (currentPoster && currentPoster !== previouslyManagedPoster) return false;
+        const wrapper = video.parentElement;
+        if (!wrapper) return false;
 
-        if (currentPoster !== posterURL) {
-            native.setAttribute.call(video, 'poster', posterURL);
-            console.debug('[Video Lazy Load] 已套用原生影片封面', posterURL);
+        const computedPosition = pageWindow.getComputedStyle
+            ? pageWindow.getComputedStyle(wrapper).position
+            : wrapper.style.position;
+        if (!computedPosition || computedPosition === 'static') {
+            wrapper.style.position = 'relative';
         }
 
-        nativePosterByVideo.set(video, posterURL);
+        let image = posterImageByVideo.get(video);
+        if (!image || !image.isConnected || image.parentElement !== wrapper) {
+            image = wrapper.querySelector(':scope > .vll-native-poster-image');
+            if (!image) {
+                image = pageDocument.createElement('img');
+                image.className = 'vll-native-poster-image';
+                image.alt = '';
+                image.draggable = false;
+                image.setAttribute('aria-hidden', 'true');
+                image.setAttribute('loading', 'eager');
+                image.setAttribute('decoding', 'async');
+
+                // 刻意不設定 crossorigin：使用一般圖片載入（no-CORS），
+                // 與網站原本沒有 crossorigin 的 image preload 保持一致。
+                image.removeAttribute('crossorigin');
+
+                image.style.setProperty('position', 'absolute', 'important');
+                image.style.setProperty('inset', '0', 'important');
+                image.style.setProperty('width', '100%', 'important');
+                image.style.setProperty('height', '100%', 'important');
+                image.style.setProperty('object-fit', 'contain', 'important');
+                image.style.setProperty('object-position', 'center', 'important');
+                image.style.setProperty('z-index', '2', 'important');
+                image.style.setProperty('pointer-events', 'none', 'important');
+                image.style.setProperty('background', 'transparent', 'important');
+
+                image.addEventListener('load', () => {
+                    console.debug('[Video Lazy Load] 一般播放器封面圖片已載入', image.currentSrc || image.src);
+                    updatePlyrPosterVisibility(video);
+                }, { once: true });
+
+                image.addEventListener('error', () => {
+                    console.warn('[Video Lazy Load] 一般播放器封面圖片載入失敗', image.currentSrc || image.src);
+                }, { once: true });
+
+                wrapper.appendChild(image);
+            }
+            posterImageByVideo.set(video, image);
+        }
+
+        if (image.dataset.vllPosterUrl !== posterURL) {
+            image.dataset.vllPosterUrl = posterURL;
+            image.src = posterURL;
+        }
+
+        bindPlyrPosterEvents(video);
+        updatePlyrPosterVisibility(video);
+        console.debug('[Video Lazy Load] 已使用一般圖片圖層顯示封面', posterURL);
         return true;
     }
 
     function updatePlyrPosterVisibility(video) {
         if (!isVideo(video)) return;
         const container = video.closest('.plyr');
-        if (!container) return;
-
         const shouldShow = video.paused && !video.ended && video.currentTime <= 0;
-        if (shouldShow) {
-            container.classList.add(PLYR_POSTER_FORCE_CLASS);
-        } else {
-            container.classList.remove(PLYR_POSTER_FORCE_CLASS);
+
+        if (container) {
+            if (shouldShow) {
+                container.classList.add(PLYR_POSTER_FORCE_CLASS);
+            } else {
+                container.classList.remove(PLYR_POSTER_FORCE_CLASS);
+            }
         }
 
         const posterImage = posterImageByVideo.get(video);
