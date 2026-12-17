@@ -2,7 +2,7 @@
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
 // @version      0.1.2
-// @description  暫緩一般 HTML5 video/source 的 src，影片接近視窗時才放行；可逐網域啟用/停用。
+// @description  暫緩一般 HTML5 video/source；接近視窗或呼叫 play() 時放行；可逐網域啟用/停用。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -66,7 +66,7 @@
     // MissAV 的正片播放器由 Plyr 包裝；不要因播放器一開始就在視窗內就提前放行。
     // 正片等到網站真正呼叫 play() 時才載入，片單 .thumbnail 預覽不套用這條規則。
     function isMissAVMainPlayer(video) {
-        return isVideo(video) && /(^|\\.)missav\\.(?:ai|ws)$/i.test(hostname)
+        return isVideo(video) && /(^|\.)missav\.(?:ai|ws)$/i.test(hostname)
             && !!video.closest('.plyr') && !video.closest('.thumbnail');
     }
 
