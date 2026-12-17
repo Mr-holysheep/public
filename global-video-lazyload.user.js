@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.3.1
+// @version      0.3.2
 // @description  通用影片延遲載入：辨識主要播放器、排除縮圖預覽，暫緩 HLS/DASH 播放清單並配對 Loader 計時器；可逐網域開關。
 // @match        *://*/*
 // @run-at       document-start
@@ -583,8 +583,8 @@
     }
 
 
-    function getCallerStackKey() {
-        const lines = String(new Error().stack || '').split('\n').slice(2, 6);
+    function getCallerStackKey(skipInternalFrames = 0) {
+        const lines = String(new Error().stack || '').split('\n').slice(2 + skipInternalFrames, 6 + skipInternalFrames);
         return lines.map(line => line
             .trim()
             .replace(/:\d+:\d+\)?$/, ')')
@@ -631,7 +631,7 @@
     }
 
     function claimLoaderTimeoutForCurrentRequest() {
-        const stackKey = getCallerStackKey();
+        const stackKey = getCallerStackKey(2);
         const now = performance.now();
 
         for (let i = recentLoaderTimerRecords.length - 1; i >= 0; i--) {
@@ -665,7 +665,7 @@
                 callback,
                 delay: Math.max(0, Number(delay) || 0),
                 args,
-                stackKey: getCallerStackKey(),
+                stackKey: getCallerStackKey(1),
                 createdAt: performance.now(),
                 claimed: false,
                 paused: false,
