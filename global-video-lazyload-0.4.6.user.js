@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV 影片延遲載入
 // @namespace    https://example.local/missav-video-lazyload
-// @version      0.4.8
+// @version      0.4.9
 // @description  MissAV 專用：延遲 Hls.js 主影片播放清單，並以一般圖片圖層顯示封面。
 // @match        *://missav.ai/*
 // @match        *://www.missav.ai/*
@@ -46,6 +46,7 @@
     const posterImageEventsBound = new WeakSet();
     const posterBoundVideos = new WeakSet();
     const managedPosterImages = new Set();
+    const playbackWatchTimers = new WeakMap();
 
     function isMainVideo(video) {
         const VideoConstructor = pageWindow.HTMLVideoElement;
@@ -92,6 +93,46 @@
         video.addEventListener('pause', update, true);
         video.addEventListener('emptied', update, true);
         video.addEventListener('seeking', update, true);
+        video.addEventListener('ended', update, true);
+        video.addEventListener('loadeddata', update, true);
+        video.addEventListener('canplay', update, true);
+    }
+
+    // 某些播放器會延後切換媒體狀態；在使用者要求播放後短暫輪詢，
+    // 確認影片真的開始播放／時間軸前進，再隱藏封面。
+    function watchForPlayback(video) {
+        if (!isMainVideo(video)) return;
+
+        const previousTimer = playbackWatchTimers.get(video);
+        if (previousTimer !== undefined) {
+            nativeClearTimeout(previousTimer);
+            playbackWatchTimers.delete(video);
+        }
+
+        const startedAt = performance.now();
+
+        const check = () => {
+            const image = posterImageByVideo.get(video);
+            if (!image || !image.isConnected) {
+                playbackWatchTimers.delete(video);
+                return;
+            }
+
+            if (!video.paused || video.currentTime > 0.05) {
+                updatePosterVisibility(video);
+                playbackWatchTimers.delete(video);
+                return;
+            }
+
+            if (performance.now() - startedAt >= 30000) {
+                playbackWatchTimers.delete(video);
+                return;
+            }
+
+            playbackWatchTimers.set(video, nativeSetTimeout(check, 100));
+        };
+
+        playbackWatchTimers.set(video, nativeSetTimeout(check, 80));
     }
 
     function logPosterLoaded(image) {
@@ -479,13 +520,19 @@
         pageDocument.addEventListener('pointerdown', event => {
             if (!enabled) return;
             const video = findMainVideoFromTarget(event.target);
-            if (video) releaseHlsForVideo(video);
+            if (video) {
+                releaseHlsForVideo(video);
+                watchForPlayback(video);
+            }
         }, true);
 
         pageDocument.addEventListener('keydown', event => {
             if (!enabled || (event.key !== 'Enter' && event.key !== ' ')) return;
             const video = findMainVideoFromTarget(event.target);
-            if (video) releaseHlsForVideo(video);
+            if (video) {
+                releaseHlsForVideo(video);
+                watchForPlayback(video);
+            }
         }, true);
     }
 
