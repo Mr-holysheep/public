@@ -97,7 +97,26 @@
             elapsedMs:Date.now()-startedAt,
             diagnostics:diagnostics.slice(-5),
             values:readValues(),
-            styleRules:style?.sheet ? [...style.sheet.cssRules].map(rule=>rule.cssText).slice(0,8) : null
+            styleRules:style?.sheet ? [...style.sheet.cssRules].map(rule=>rule.cssText).slice(0,8) : null,
+            importStates:style?.sheet ? [...style.sheet.cssRules]
+                .filter(rule => rule.cssText?.startsWith("@import"))
+                .map(rule => {
+                    let imported = rule.styleSheet || null;
+                    let importedRules = null;
+                    let cssRulesError = null;
+                    if(imported) {
+                        try { importedRules = [...imported.cssRules].map(item => item.cssText); }
+                        catch(error) { cssRulesError = String(error); }
+                    }
+                    return {
+                        href:rule.href || null,
+                        hasStyleSheet:!!imported,
+                        importedHref:imported?.href || null,
+                        importedRuleCount:importedRules?.length ?? null,
+                        importedRules,
+                        cssRulesError
+                    };
+                }) : null
         }));
     }
 
@@ -172,8 +191,8 @@
             style = document.createElement("style");
             style.id = "ldm-co244-style-" + token;
             style.textContent = [
-                '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/main/tmp/LDM_CO244_Source_Index_Fixture_A.css");',
-                '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/main/tmp/LDM_CO244_Source_Index_Fixture_C.css");',
+                '@import url("https://cdn.jsdelivr.net/gh/Mr-holysheep/public@cd1b01f44c0c01f5abfadaf80da6e0903b5ac40f/tmp/LDM_CO244_Source_Index_Fixture_A.css");',
+                '@import url("https://cdn.jsdelivr.net/gh/Mr-holysheep/public@8e2d2fea1e04d0d7fdb6ce8724211be86db6b1fe/tmp/LDM_CO244_Source_Index_Fixture_C.css");',
                 '@property ' + propertyNames.root + ' { syntax: "<color>"; inherits: true; initial-value: rgb(118, 135, 152); }',
                 '.ldm-co244-target-' + token + ' { color: var(' + propertyNames.a + '); background-color: var(' + propertyNames.b + '); outline-color: var(' + propertyNames.c + '); border-top-color: var(' + propertyNames.root + '); }'
             ].join("\n");
