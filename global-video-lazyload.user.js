@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.1.2
-// @description  暫緩一般 HTML5 video/source；接近視窗或呼叫 play() 時放行；可逐網域啟用/停用。
+// @version      0.2.0
+// @description  通用影片延遲載入：排除縮圖預覽，並延後 HLS/DASH 播放清單的 Fetch/XHR 請求；可逐網域啟用/停用。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -34,6 +34,16 @@
     const pendingRefByElement = new WeakMap();
     const pendingStrongFallback = new Set();
 
+    // Network-level manifest deferral. Only HLS/DASH playlists are held; media segments and ordinary API calls pass through.
+    const pendingNetworkByVideo = new WeakMap();
+    const pendingNetworkRecords = new Set();
+    const pendingXHRByObject = new WeakMap();
+    const xhrRequestInfo = new WeakMap();
+    const knownVideoRefs = new Set();
+    const knownVideoRefByElement = new WeakMap();
+    let networkHooksInstalled = false;
+    let lastPreviewPointerAt = 0;
+
     const elementProto = Element.prototype;
     const native = {
         setAttribute: elementProto.setAttribute,
@@ -53,6 +63,11 @@
         mediaPlay: typeof HTMLMediaElement !== 'undefined'
             ? HTMLMediaElement.prototype.play
             : null,
+        fetch: window.fetch,
+        xhrOpen: typeof XMLHttpRequest !== 'undefined' ? XMLHttpRequest.prototype.open : null,
+        xhrSend: typeof XMLHttpRequest !== 'undefined' ? XMLHttpRequest.prototype.send : null,
+        xhrAbort: typeof XMLHttpRequest !== 'undefined' ? XMLHttpRequest.prototype.abort : null,
+        documentCreateElement: typeof Document !== 'undefined' ? Document.prototype.createElement : null,
     };
 
     function isVideo(element) {
@@ -61,13 +76,6 @@
 
     function isSource(element) {
         return typeof HTMLSourceElement !== 'undefined' && element instanceof HTMLSourceElement;
-    }
-
-    // MissAV 的正片播放器由 Plyr 包裝；不要因播放器一開始就在視窗內就提前放行。
-    // 正片等到網站真正呼叫 play() 時才載入，片單 .thumbnail 預覽不套用這條規則。
-    function isMissAVMainPlayer(video) {
-        return isVideo(video) && /(^|\.)missav\.(?:ai|ws)$/i.test(hostname)
-            && !!video.closest('.plyr') && !video.closest('.thumbnail');
     }
 
     function getOwnerVideo(element) {
@@ -120,12 +128,13 @@
         if (!enabled) return false;
 
         if (isVideo(element)) {
-            return !releasedVideos.has(element);
+            rememberVideo(element);
+            return !releasedVideos.has(element) && !isThumbnailPreview(element);
         }
 
         if (isSource(element)) {
             const owner = getOwnerVideo(element);
-            if (owner) return !releasedVideos.has(owner);
+            if (owner) return !releasedVideos.has(owner) && !isThumbnailPreview(owner);
             // source 尚未掛入 DOM 時先暫存；插入後再判斷它屬於 video 還是 audio/picture。
             return !element.isConnected;
         }
@@ -183,9 +192,7 @@
     }
 
     function observeVideo(video) {
-        if (!isVideo(video)) return;
-        // MissAV 正片不因為已在視窗內而提早載入，改由 play() 觸發放行。
-        if (isMissAVMainPlayer(video)) return;
+        if (!isVideo(video) || isThumbnailPreview(video)) return;
         if (!intersectionObserver) {
             // 舊環境沒有 IntersectionObserver 時採取安全退化：直接放行，避免影片永遠無法載入。
             releaseVideo(video);
@@ -203,8 +210,11 @@
         const owner = getOwnerVideo(source);
 
         if (owner) {
-            captureExistingSrc(source);
-            observeVideo(owner);
+            if (isThumbnailPreview(owner)) flushElement(source);
+            else {
+                captureExistingSrc(source);
+                observeVideo(owner);
+            }
         } else if (source.isConnected && hasPending(source)) {
             // source 最後被放進 audio 或 picture，而非 video：不應阻止它。
             flushElement(source);
@@ -213,6 +223,14 @@
 
     function scanVideo(video, lateEnable = false) {
         if (!isVideo(video)) return;
+        rememberVideo(video);
+
+        // 預覽影片維持網站原本的行為；若先前在 detached 狀態被暫存，插入後立即還原。
+        if (isThumbnailPreview(video)) {
+            flushElement(video);
+            for (const source of video.querySelectorAll('source')) flushElement(source);
+            return;
+        }
 
         // 使用者在頁面載入後才手動開啟功能時，不回頭干擾已經開始載入/播放的影片。
         if (lateEnable && video.readyState > 0) {
@@ -296,16 +314,387 @@
         }
     }
 
+
+    const PREVIEW_HINT = /(?:thumbnail|thumb(?:nail)?|teaser|recommend(?:ation)?|related|suggest(?:ion)?|hover[-_\s]?preview|preview[-_\s]?(?:video|clip|media)|(?:video|clip)[-_\s]?preview|(?:^|[\s_-])preview(?:$|[\s_-]))/i;
+
+    function rememberVideo(video) {
+        if (!isVideo(video) || knownVideoRefByElement.has(video) || typeof WeakRef !== 'function') return;
+        const ref = new WeakRef(video);
+        knownVideoRefByElement.set(video, ref);
+        knownVideoRefs.add(ref);
+    }
+
+    function isThumbnailPreview(video) {
+        if (!isVideo(video)) return false;
+
+        let node = video;
+        let depth = 0;
+        while (node && node.nodeType === Node.ELEMENT_NODE && depth < 8) {
+            const identity = String(node.id || '') + ' ' + String(node.className || '');
+            if (PREVIEW_HINT.test(identity)) return true;
+            if (node.hasAttribute && (
+                node.hasAttribute('data-preview') ||
+                node.hasAttribute('data-thumbnail') ||
+                node.hasAttribute('data-thumb') ||
+                node.hasAttribute('data-teaser')
+            )) return true;
+            const aria = node.getAttribute && node.getAttribute('aria-label');
+            if (aria && /thumbnail|preview|teaser/i.test(aria)) return true;
+            node = node.parentElement;
+            depth++;
+        }
+
+        const rect = video.getBoundingClientRect ? video.getBoundingClientRect() : null;
+        if (rect && rect.width > 0 && rect.height > 0 && rect.width <= 220 && rect.height <= 125 && !video.controls) {
+            return true;
+        }
+
+        // Muted, looping, autoplaying videos without controls are commonly hover/background previews.
+        if (video.muted && video.loop && video.autoplay && !video.controls) return true;
+
+        return false;
+    }
+
+    function getVideoArea(video) {
+        try {
+            const rect = video.getBoundingClientRect();
+            return Math.max(0, rect.width) * Math.max(0, rect.height);
+        } catch (_) {
+            return 0;
+        }
+    }
+
+    function getVideoScore(video) {
+        if (!isVideo(video) || isThumbnailPreview(video)) return -Infinity;
+
+        let score = 0;
+        const ownClass = String(video.className || '');
+        const parentClass = video.parentElement
+            ? String(video.parentElement.className || '') + ' ' + String(video.parentElement.id || '')
+            : '';
+        const wrapper = video.closest
+            ? video.closest('.plyr, .plyr__video-wrapper, [class*="video-player"], [id*="player"], [data-player]')
+            : null;
+
+        if (/(^|[\s_-])(player|plyr)(?=$|[\s_-])/i.test(ownClass)) score += 5;
+        if (wrapper) score += 4;
+        if (/(^|[\s_-])(player|plyr)(?=$|[\s_-])/i.test(parentClass)) score += 2;
+        if (video.controls) score += 3;
+        if (video.hasAttribute('poster') || video.hasAttribute('data-poster')) score += 2;
+
+        const area = getVideoArea(video);
+        if (area >= 160000) score += 5;
+        else if (area >= 70000) score += 3;
+        else if (area >= 40000) score += 1;
+
+        if (video.closest && video.closest('main, article, [role="main"]')) score += 1;
+        if (video.muted && video.loop && video.autoplay && !video.controls) score -= 3;
+        return score;
+    }
+
+    function collectVideoCandidates() {
+        const videos = new Set();
+        try {
+            for (const video of document.querySelectorAll('video')) videos.add(video);
+        } catch (_) {}
+
+        for (const ref of Array.from(knownVideoRefs)) {
+            const video = ref.deref();
+            if (video) videos.add(video);
+            else knownVideoRefs.delete(ref);
+        }
+
+        return Array.from(videos)
+            .map(video => ({ video, score: getVideoScore(video), area: getVideoArea(video) }))
+            .filter(item => item.score >= 4);
+    }
+
+    function getVideoIdentityTokens(video) {
+        const values = [];
+        for (const name of ['poster', 'data-poster', 'src', 'data-src']) {
+            const value = video.getAttribute(name);
+            if (value) values.push(value);
+        }
+
+        const tokens = new Set();
+        for (const value of values) {
+            let decoded = String(value).toLowerCase();
+            try { decoded = decodeURIComponent(decoded); } catch (_) {}
+            const matches = decoded.match(/[a-z]{2,}[-_]\d{3,}|[a-z0-9]{9,}/gi) || [];
+            for (const token of matches) {
+                if (!/^(?:https|http|www|surrit|cloudfront|googlevideo)$/i.test(token)) {
+                    tokens.add(token.toLowerCase());
+                }
+            }
+        }
+        return Array.from(tokens);
+    }
+
+    function choosePrimaryVideoForRequest(requestURL) {
+        const candidates = collectVideoCandidates();
+        if (!candidates.length) return null;
+
+        let decodedURL = String(requestURL).toLowerCase();
+        try { decodedURL = decodeURIComponent(decodedURL); } catch (_) {}
+
+        const matched = candidates.filter(item =>
+            getVideoIdentityTokens(item.video).some(token => decodedURL.includes(token))
+        );
+        if (matched.length === 1) return matched[0].video;
+        if (matched.length > 1) {
+            matched.sort((a, b) => b.score - a.score || b.area - a.area);
+            if (matched[0].score >= matched[1].score + 2 || matched[0].area >= matched[1].area * 1.7) {
+                return matched[0].video;
+            }
+            return null;
+        }
+
+        candidates.sort((a, b) => b.score - a.score || b.area - a.area);
+        if (candidates.length === 1) return candidates[0].video;
+
+        const first = candidates[0];
+        const second = candidates[1];
+        if (first.score >= second.score + 2 || (first.area > 0 && first.area >= second.area * 1.7)) {
+            return first.video;
+        }
+        return null;
+    }
+
+    function isManifestRequest(url) {
+        let path = String(url || '').toLowerCase().split(/[?#]/, 1)[0];
+        try { path = new URL(path, location.href).pathname.toLowerCase(); } catch (_) {}
+        return /\.(?:m3u8|mpd)$/.test(path);
+    }
+
+    function getPendingNetworkList(video, create = false) {
+        let list = pendingNetworkByVideo.get(video);
+        if (!list && create) {
+            list = [];
+            pendingNetworkByVideo.set(video, list);
+        }
+        return list;
+    }
+
+    function hasPendingNetwork(video) {
+        const list = getPendingNetworkList(video);
+        return !!(list && list.some(record => record.active));
+    }
+
+    function removePendingNetworkRecord(record) {
+        if (!record || !record.active) return;
+        record.active = false;
+        pendingNetworkRecords.delete(record);
+
+        if (record.signal && record.abortHandler) {
+            try { record.signal.removeEventListener('abort', record.abortHandler); } catch (_) {}
+        }
+
+        const list = getPendingNetworkList(record.video);
+        if (list) {
+            const index = list.indexOf(record);
+            if (index >= 0) list.splice(index, 1);
+            if (!list.length) pendingNetworkByVideo.delete(record.video);
+        }
+
+        if (record.kind === 'xhr' && pendingXHRByObject.get(record.xhr) === record) {
+            pendingXHRByObject.delete(record.xhr);
+        }
+    }
+
+    function registerPendingNetworkRecord(record) {
+        record.active = true;
+        pendingNetworkRecords.add(record);
+        getPendingNetworkList(record.video, true).push(record);
+        if (record.kind === 'xhr') pendingXHRByObject.set(record.xhr, record);
+    }
+
+    function releaseNetworkRecord(record) {
+        if (!record || !record.active) return;
+        removePendingNetworkRecord(record);
+
+        if (record.kind === 'xhr') {
+            try {
+                if (record.xhr.readyState === XMLHttpRequest.OPENED) {
+                    native.xhrSend.call(record.xhr, record.body);
+                    console.debug('[Video Lazy Load] 已放行 XHR 播放清單請求');
+                }
+            } catch (error) {
+                console.warn('[Video Lazy Load] XHR 播放清單放行失敗', error);
+            }
+            return;
+        }
+
+        try {
+            const result = native.fetch.call(record.thisArg, record.input, record.init);
+            Promise.resolve(result).then(record.resolve, record.reject);
+            console.debug('[Video Lazy Load] 已放行 Fetch 播放清單請求');
+        } catch (error) {
+            record.reject(error);
+        }
+    }
+
+    function releaseNetworkForVideo(video) {
+        const list = getPendingNetworkList(video);
+        if (!list || !list.length) return;
+        for (const record of list.slice()) releaseNetworkRecord(record);
+    }
+
+    function releaseAllNetworkRequests() {
+        for (const record of Array.from(pendingNetworkRecords)) releaseNetworkRecord(record);
+    }
+
+    function recentPreviewInteraction() {
+        return Date.now() - lastPreviewPointerAt < 1800;
+    }
+
+    function findPlayerVideoFromTarget(target) {
+        if (!target || !target.closest) return null;
+
+        const direct = target.closest('video');
+        if (direct && !isThumbnailPreview(direct)) return direct;
+
+        const player = target.closest('.plyr, .plyr__video-wrapper, [class*="video-player"], [id*="player"], [data-player]');
+        if (!player) return null;
+
+        const videos = Array.from(player.querySelectorAll('video'))
+            .filter(video => !isThumbnailPreview(video));
+        if (!videos.length) return null;
+
+        videos.sort((a, b) => getVideoScore(b) - getVideoScore(a) || getVideoArea(b) - getVideoArea(a));
+        return videos[0];
+    }
+
+    function installNetworkHooks() {
+        if (networkHooksInstalled) return;
+        networkHooksInstalled = true;
+
+        // Track detached videos created by scripts; HLS libraries may request a manifest before appendChild completes.
+        if (native.documentCreateElement) {
+            Document.prototype.createElement = function (name) {
+                const element = native.documentCreateElement.apply(this, arguments);
+                if (String(name).toLowerCase() === 'video') rememberVideo(element);
+                return element;
+            };
+        }
+
+        if (native.fetch) {
+            window.fetch = function (input, init) {
+                if (!enabled) return native.fetch.apply(this, arguments);
+
+                const requestObject = typeof Request !== 'undefined' && input instanceof Request ? input : null;
+                const requestURL = requestObject ? requestObject.url : String(input);
+                if (!isManifestRequest(requestURL) || recentPreviewInteraction()) {
+                    return native.fetch.apply(this, arguments);
+                }
+
+                const video = choosePrimaryVideoForRequest(requestURL);
+                if (!video || hasPendingNetwork(video)) {
+                    return native.fetch.apply(this, arguments);
+                }
+
+                const signal = (init && init.signal) || (requestObject && requestObject.signal) || null;
+                if (signal && signal.aborted) return native.fetch.apply(this, arguments);
+
+                const savedInit = init && typeof init === 'object' ? Object.assign({}, init) : init;
+
+                return new Promise((resolve, reject) => {
+                    const record = {
+                        kind: 'fetch',
+                        video,
+                        input,
+                        init: savedInit,
+                        thisArg: this,
+                        resolve,
+                        reject,
+                        signal,
+                        abortHandler: null,
+                        active: true,
+                    };
+
+                    if (signal && typeof signal.addEventListener === 'function') {
+                        record.abortHandler = () => {
+                            removePendingNetworkRecord(record);
+                            reject(signal.reason !== undefined
+                                ? signal.reason
+                                : new DOMException('The operation was aborted.', 'AbortError'));
+                        };
+                        signal.addEventListener('abort', record.abortHandler, { once: true });
+                    }
+
+                    registerPendingNetworkRecord(record);
+                    console.debug('[Video Lazy Load] 暫緩 Fetch 播放清單請求');
+                });
+            };
+        }
+
+        if (native.xhrOpen && native.xhrSend) {
+            XMLHttpRequest.prototype.open = function (method, url, async) {
+                const previous = pendingXHRByObject.get(this);
+                if (previous) removePendingNetworkRecord(previous);
+
+                const result = native.xhrOpen.apply(this, arguments);
+                xhrRequestInfo.set(this, {
+                    method: String(method || 'GET').toUpperCase(),
+                    url: String(url),
+                    async: async !== false,
+                });
+                return result;
+            };
+
+            XMLHttpRequest.prototype.send = function (body) {
+                const info = xhrRequestInfo.get(this);
+                if (enabled && info && info.async && isManifestRequest(info.url) && !recentPreviewInteraction()) {
+                    const video = choosePrimaryVideoForRequest(info.url);
+                    if (video && !hasPendingNetwork(video)) {
+                        const record = { kind: 'xhr', video, xhr: this, body, active: true };
+                        registerPendingNetworkRecord(record);
+                        console.debug('[Video Lazy Load] 暫緩 XHR 播放清單請求');
+                        return;
+                    }
+                }
+                return native.xhrSend.apply(this, arguments);
+            };
+
+            if (native.xhrAbort) {
+                XMLHttpRequest.prototype.abort = function () {
+                    const record = pendingXHRByObject.get(this);
+                    if (record) removePendingNetworkRecord(record);
+                    return native.xhrAbort.apply(this, arguments);
+                };
+            }
+        }
+
+        // Pointer interaction with a player releases its pending playlist. Hovering thumbnail previews does not.
+        document.addEventListener('pointerover', event => {
+            const target = event.target;
+            if (!target || !target.closest) return;
+            const directVideo = target.closest('video');
+            const previewContainer = target.closest('[class*="thumbnail"], [class*="thumb"], [class*="teaser"], [class*="preview"]');
+            if ((directVideo && isThumbnailPreview(directVideo)) || previewContainer) {
+                lastPreviewPointerAt = Date.now();
+            }
+        }, true);
+
+        document.addEventListener('pointerdown', event => {
+            const video = findPlayerVideoFromTarget(event.target);
+            if (!video) return;
+            releaseNetworkForVideo(video);
+            if (hasDeferredMedia(video)) releaseVideo(video);
+        }, true);
+    }
+
     function installHooks() {
         if (hooksInstalled) return;
         hooksInstalled = true;
+        installNetworkHooks();
 
         // 網站在 hover 預覽或使用者按下播放時呼叫 play()：先還原延遲來源，
         // 再於同一個呼叫堆疊執行原生 play，避免網站的第一次播放請求落空。
         if (native.mediaPlay) {
             HTMLMediaElement.prototype.play = function (...args) {
-                if (isVideo(this) && hasDeferredMedia(this)) {
-                    releaseVideo(this);
+                if (isVideo(this) && !isThumbnailPreview(this)) {
+                    releaseNetworkForVideo(this);
+                    if (hasDeferredMedia(this)) releaseVideo(this);
                 }
                 return native.mediaPlay.apply(this, args);
             };
@@ -474,6 +863,7 @@
         observer = null;
         intersectionObserver = null;
 
+        releaseAllNetworkRequests();
         releaseAllPending();
 
         // 已放行的媒體不會被重新「卸載」；之後重新啟用時，新的掃描會重新判斷。
