@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV 影片延遲載入
 // @namespace    https://example.local/missav-video-lazyload
-// @version      0.4.9
+// @version      0.4.10
 // @description  MissAV 專用：延遲 Hls.js 主影片播放清單，並以一般圖片圖層顯示封面。
 // @match        *://missav.ai/*
 // @match        *://www.missav.ai/*
@@ -158,36 +158,49 @@
         }
 
         let image = posterImageByVideo.get(video);
-        if (!image || !image.isConnected || image.parentElement !== wrapper) {
+
+        // Plyr 初始化時可能重新包裝 video，將既有封面留在舊容器。
+        // 優先搬移已管理的圖片，不另外建立第二張。
+        if (!image || !image.isConnected) {
             image = wrapper.querySelector(':scope > .vll-missav-poster-image');
-
-            if (!image) {
-                image = pageDocument.createElement('img');
-                image.className = 'vll-missav-poster-image';
-                image.alt = '';
-                image.draggable = false;
-                image.setAttribute('aria-hidden', 'true');
-                image.setAttribute('loading', 'eager');
-                image.setAttribute('decoding', 'async');
-
-                // 不設定 crossorigin，使用一般 no-CORS 圖片請求。
-                image.removeAttribute('crossorigin');
-                image.style.setProperty('position', 'absolute', 'important');
-                image.style.setProperty('inset', '0', 'important');
-                image.style.setProperty('width', '100%', 'important');
-                image.style.setProperty('height', '100%', 'important');
-                image.style.setProperty('object-fit', 'contain', 'important');
-                image.style.setProperty('object-position', 'center', 'important');
-                image.style.setProperty('z-index', '2', 'important');
-                image.style.setProperty('pointer-events', 'none', 'important');
-                image.style.setProperty('background', 'transparent', 'important');
-
-                wrapper.appendChild(image);
-                managedPosterImages.add(image);
-            }
-
-            posterImageByVideo.set(video, image);
         }
+
+        if (!image) {
+            image = pageDocument.createElement('img');
+            image.className = 'vll-missav-poster-image';
+            image.alt = '';
+            image.draggable = false;
+            image.setAttribute('aria-hidden', 'true');
+            image.setAttribute('loading', 'eager');
+            image.setAttribute('decoding', 'async');
+
+            // 不設定 crossorigin，使用一般 no-CORS 圖片請求。
+            image.removeAttribute('crossorigin');
+            image.style.setProperty('position', 'absolute', 'important');
+            image.style.setProperty('inset', '0', 'important');
+            image.style.setProperty('width', '100%', 'important');
+            image.style.setProperty('height', '100%', 'important');
+            image.style.setProperty('object-fit', 'contain', 'important');
+            image.style.setProperty('object-position', 'center', 'important');
+            image.style.setProperty('z-index', '2', 'important');
+            image.style.setProperty('pointer-events', 'none', 'important');
+            image.style.setProperty('background', 'transparent', 'important');
+        }
+
+        // 確保封面和目前的主影片位於同一個容器。
+        if (image.parentElement !== wrapper) {
+            wrapper.appendChild(image);
+        }
+
+        // MissAV 主播放器只有一個 video.player；清除先前初始化殘留的重複圖層。
+        for (const duplicate of pageDocument.querySelectorAll('.vll-missav-poster-image')) {
+            if (duplicate !== image) duplicate.remove();
+        }
+
+        if (!managedPosterImages.has(image)) {
+            managedPosterImages.add(image);
+        }
+        posterImageByVideo.set(video, image);
 
         if (!posterImageEventsBound.has(image)) {
             posterImageEventsBound.add(image);
