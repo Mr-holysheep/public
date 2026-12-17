@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.3.2
-// @description  通用影片延遲載入：辨識主要播放器、排除縮圖預覽，暫緩 HLS/DASH 播放清單並配對 Loader 計時器；可逐網域開關。
+// @version      0.3.3
+// @description  通用影片延遲載入：辨識主要播放器、排除縮圖預覽，暫緩 HLS/DASH 播放清單並輸出 Loader 計時器診斷；可逐網域開關。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -800,7 +800,19 @@
                             console.debug('[Video Lazy Load] 暫緩 XHR 播放清單請求（已配對同一呼叫堆疊的計時器）');
                             return;
                         }
-                        console.info('[Video Lazy Load] m3u8/XHR 未暫緩：未找到同一呼叫堆疊的計時器', info.url);
+                        console.warn('[Video Lazy Load][診斷] m3u8/XHR 未暫緩：未找到同一呼叫堆疊的計時器', {
+                            url: info.url,
+                            xhrCallerStack: getCallerStackKey(2),
+                            recentTimerCount: recentLoaderTimerRecords.length,
+                            recentTimers: recentLoaderTimerRecords.slice(-12).map(record => ({
+                                ageMs: Math.round(performance.now() - record.createdAt),
+                                delayMs: record.delay,
+                                claimed: record.claimed,
+                                paused: record.paused,
+                                cancelled: record.cancelled,
+                                stackKey: record.stackKey,
+                            })),
+                        });
                     } else {
                         console.info('[Video Lazy Load] m3u8/XHR 未暫緩：無法辨識主要播放器', info.url);
                     }
