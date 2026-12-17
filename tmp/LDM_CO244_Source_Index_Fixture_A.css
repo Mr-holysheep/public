@@ -1,0 +1,6 @@
+@import url("https://raw.githubusercontent.com/Mr-holysheep/public/main/tmp/LDM_CO244_Source_Index_Fixture_B.css");
+@property --ldm-co244-a {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: rgb(17, 34, 51);
+}
