@@ -278,6 +278,19 @@
                 outputMutation.requiresOutputSheetRebuild === false &&
                 outputMutation.outputMutationRequiresRebuild === false;
 
+            let outputSyncResult = await waitFor(() => {
+                return diagnostics.find(item =>
+                    item.phase === "output-sync-result" &&
+                    item.sheetID === diagnostic.sheetID
+                ) || null;
+            },"Incremental Output synchronization result");
+            report.outputSyncResult = outputSyncResult;
+            report.checks.incrementalOutputSyncSucceeded =
+                outputSyncResult.ok === true &&
+                outputSyncResult.queuedRebuild === false &&
+                outputSyncResult.skipped === false &&
+                outputSyncResult.removedCount >= 2;
+
             let after = await waitFor(() => {
                 let targetColor = getComputedStyle(target).color;
                 let nestedColor = getComputedStyle(nested).color;
