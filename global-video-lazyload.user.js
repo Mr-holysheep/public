@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.3.3
-// @description  通用影片延遲載入：辨識主要播放器、排除縮圖預覽，暫緩 HLS/DASH 播放清單並輸出 Loader 計時器診斷；可逐網域開關。
+// @version      0.4.0
+// @description  通用影片延遲載入：支援 Hls.js loadSource 延遲、排除縮圖預覽，並保留 Fetch/XHR 播放清單後備攔截；可逐網域開關。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -41,6 +41,14 @@
     const xhrRequestInfo = new WeakMap();
     const knownVideoRefs = new Set();
     const knownVideoRefByElement = new WeakMap();
+    const videoRequestTokens = new WeakMap();
+    const networkReleasedVideos = new WeakSet();
+    const hlsInstanceVideos = new WeakMap();
+    const pendingHlsByVideo = new WeakMap();
+    const pendingHlsRecords = new Set();
+    const patchedHlsConstructors = new WeakSet();
+    const bypassHlsLoadSource = new WeakSet();
+    let hlsGlobalHookInstalled = false;
     let networkHooksInstalled = false;
     let loaderTimerHooksInstalled = false;
     const loaderTimerRecords = new Map();
@@ -421,7 +429,7 @@
             if (value) values.push(value);
         }
 
-        const tokens = new Set();
+        const tokens = new Set(videoRequestTokens.get(video) || []);
         for (const value of values) {
             let decoded = String(value).toLowerCase();
             try { decoded = decodeURIComponent(decoded); } catch (_) {}
@@ -556,12 +564,14 @@
     }
 
     function releaseNetworkForVideo(video) {
+        releaseHlsForVideo(video);
         const list = getPendingNetworkList(video);
         if (!list || !list.length) return;
         for (const record of list.slice()) releaseNetworkRecord(record);
     }
 
     function releaseAllNetworkRequests() {
+        releaseAllHlsSources();
         for (const record of Array.from(pendingNetworkRecords)) releaseNetworkRecord(record);
     }
 
@@ -582,6 +592,208 @@
         return videos[0];
     }
 
+
+
+    function rememberVideoRequestURL(video, url) {
+        if (!isVideo(video) || !url) return;
+        let set = videoRequestTokens.get(video);
+        if (!set) {
+            set = new Set();
+            videoRequestTokens.set(video, set);
+        }
+        let decoded = String(url).toLowerCase();
+        try { decoded = decodeURIComponent(decoded); } catch (_) {}
+        const tokens = decoded.match(/[a-z]{2,}[-_]\d{3,}|[a-z0-9-]{12,}/gi) || [];
+        for (const token of tokens) {
+            if (!/^(?:https|http|www|surrit|cloudfront|googlevideo)$/i.test(token)) {
+                set.add(token);
+            }
+        }
+    }
+
+    function getHlsMedia(instance) {
+        const remembered = hlsInstanceVideos.get(instance);
+        if (isVideo(remembered)) return remembered;
+
+        try {
+            if (isVideo(instance.media)) return instance.media;
+        } catch (_) {}
+        try {
+            if (isVideo(instance._media)) return instance._media;
+        } catch (_) {}
+        return null;
+    }
+
+    function removePendingHlsRecord(record) {
+        if (!record || !record.active) return;
+        record.active = false;
+        pendingHlsRecords.delete(record);
+        const list = pendingHlsByVideo.get(record.video);
+        if (list) {
+            list.delete(record);
+            if (!list.size) pendingHlsByVideo.delete(record.video);
+        }
+    }
+
+    function queueHlsLoadSource(instance, video, originalLoadSource, args) {
+        const previous = instance && instance.__vllPendingHlsRecord;
+        if (previous) removePendingHlsRecord(previous);
+
+        const record = {
+            instance,
+            video,
+            originalLoadSource,
+            args,
+            active: true,
+        };
+
+        let list = pendingHlsByVideo.get(video);
+        if (!list) {
+            list = new Set();
+            pendingHlsByVideo.set(video, list);
+        }
+        list.add(record);
+        pendingHlsRecords.add(record);
+
+        try {
+            Object.defineProperty(instance, '__vllPendingHlsRecord', {
+                configurable: true,
+                value: record,
+            });
+        } catch (_) {
+            try { instance.__vllPendingHlsRecord = record; } catch (_) {}
+        }
+
+        console.debug('[Video Lazy Load] 已暫緩 Hls.js loadSource()', args[0]);
+    }
+
+    function releaseHlsForVideo(video) {
+        const list = pendingHlsByVideo.get(video);
+        if (!list || !list.size) return;
+
+        for (const record of Array.from(list)) {
+            if (!record.active) continue;
+            removePendingHlsRecord(record);
+            networkReleasedVideos.add(video);
+            rememberVideoRequestURL(video, record.args[0]);
+
+            try {
+                bypassHlsLoadSource.add(record.instance);
+                record.originalLoadSource.apply(record.instance, record.args);
+                console.debug('[Video Lazy Load] 使用者啟動播放，已放行 Hls.js loadSource()');
+            } catch (error) {
+                console.warn('[Video Lazy Load] 放行 Hls.js loadSource() 失敗', error);
+            } finally {
+                bypassHlsLoadSource.delete(record.instance);
+                try { delete record.instance.__vllPendingHlsRecord; } catch (_) {}
+            }
+        }
+    }
+
+    function releaseAllHlsSources() {
+        for (const record of Array.from(pendingHlsRecords)) {
+            if (!record.active) continue;
+            removePendingHlsRecord(record);
+            networkReleasedVideos.add(record.video);
+            rememberVideoRequestURL(record.video, record.args[0]);
+
+            try {
+                bypassHlsLoadSource.add(record.instance);
+                record.originalLoadSource.apply(record.instance, record.args);
+            } catch (error) {
+                console.warn('[Video Lazy Load] 停用時放行 Hls.js loadSource() 失敗', error);
+            } finally {
+                bypassHlsLoadSource.delete(record.instance);
+                try { delete record.instance.__vllPendingHlsRecord; } catch (_) {}
+            }
+        }
+    }
+
+    function patchHlsConstructor(HlsConstructor) {
+        if (typeof HlsConstructor !== 'function' || !HlsConstructor.prototype) return;
+        if (patchedHlsConstructors.has(HlsConstructor)) return;
+
+        const prototype = HlsConstructor.prototype;
+        const originalAttachMedia = prototype.attachMedia;
+        const originalLoadSource = prototype.loadSource;
+        if (typeof originalAttachMedia !== 'function' || typeof originalLoadSource !== 'function') return;
+
+        patchedHlsConstructors.add(HlsConstructor);
+
+        prototype.attachMedia = function (data) {
+            const result = originalAttachMedia.apply(this, arguments);
+            const media = data && typeof data === 'object' && 'media' in data
+                ? data.media
+                : data;
+
+            if (isVideo(media)) {
+                hlsInstanceVideos.set(this, media);
+                rememberVideo(media);
+            }
+            return result;
+        };
+
+        prototype.loadSource = function (url) {
+            const args = Array.from(arguments);
+            if (bypassHlsLoadSource.has(this) || !enabled || !isManifestRequest(url)) {
+                return originalLoadSource.apply(this, args);
+            }
+
+            let video = getHlsMedia(this);
+            if (!video) video = choosePrimaryVideoForRequest(url);
+
+            if (!isVideo(video) || isThumbnailPreview(video)) {
+                return originalLoadSource.apply(this, args);
+            }
+
+            // An attached Hls.js instance is a stronger player signal than element size/class scoring.
+            const explicitlyAttached = hlsInstanceVideos.get(this) === video;
+            if (!explicitlyAttached && getVideoScore(video) < 4) {
+                return originalLoadSource.apply(this, args);
+            }
+
+            if (networkReleasedVideos.has(video)) {
+                return originalLoadSource.apply(this, args);
+            }
+
+            queueHlsLoadSource(this, video, originalLoadSource, args);
+            return;
+        };
+
+        console.debug('[Video Lazy Load] 已掛接 Hls.js API 攔截器');
+    }
+
+    function installHlsGlobalHook() {
+        if (hlsGlobalHookInstalled) return;
+        hlsGlobalHookInstalled = true;
+
+        const descriptor = Object.getOwnPropertyDescriptor(window, 'Hls');
+        let currentValue;
+        try { currentValue = window.Hls; } catch (_) {}
+
+        if (currentValue) patchHlsConstructor(currentValue);
+
+        if (descriptor && descriptor.configurable === false) {
+            console.info('[Video Lazy Load] window.Hls 屬性不可設定，無法安裝 Hls.js API 攔截器');
+            return;
+        }
+
+        try {
+            Object.defineProperty(window, 'Hls', {
+                configurable: true,
+                enumerable: descriptor ? descriptor.enumerable : true,
+                get() {
+                    return currentValue;
+                },
+                set(value) {
+                    currentValue = value;
+                    patchHlsConstructor(value);
+                },
+            });
+        } catch (error) {
+            console.warn('[Video Lazy Load] 安裝 Hls.js 全域攔截器失敗', error);
+        }
+    }
 
     function getCallerStackKey(skipInternalFrames = 0) {
         const lines = String(new Error().stack || '').split('\n').slice(2 + skipInternalFrames, 6 + skipInternalFrames);
@@ -709,6 +921,7 @@
     function installNetworkHooks() {
         if (networkHooksInstalled) return;
         networkHooksInstalled = true;
+        installHlsGlobalHook();
         installLoaderTimerHooks();
 
         // Track detached videos created by scripts; HLS libraries may request a manifest before appendChild completes.
@@ -731,6 +944,9 @@
                 }
 
                 const video = choosePrimaryVideoForRequest(requestURL);
+                if (video && networkReleasedVideos.has(video)) {
+                    return native.fetch.apply(this, arguments);
+                }
                 if (!video) {
                     console.info('[Video Lazy Load] m3u8/Fetch 未暫緩：無法辨識主要播放器', requestURL);
                     return native.fetch.apply(this, arguments);
@@ -792,6 +1008,9 @@
                 const info = xhrRequestInfo.get(this);
                 if (enabled && info && info.async && isManifestRequest(info.url)) {
                     const video = choosePrimaryVideoForRequest(info.url);
+                    if (video && networkReleasedVideos.has(video)) {
+                        return native.xhrSend.apply(this, arguments);
+                    }
                     if (video) {
                         const timeoutRecord = claimLoaderTimeoutForCurrentRequest();
                         if (timeoutRecord) {
