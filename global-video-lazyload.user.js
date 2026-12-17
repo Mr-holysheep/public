@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.1.1
+// @version      0.1.2
 // @description  暫緩一般 HTML5 video/source 的 src，影片接近視窗時才放行；可逐網域啟用/停用。
 // @match        *://*/*
 // @run-at       document-start
@@ -50,6 +50,9 @@
         sourceSrc: typeof HTMLSourceElement !== 'undefined'
             ? Object.getOwnPropertyDescriptor(HTMLSourceElement.prototype, 'src')
             : null,
+        mediaPlay: typeof HTMLMediaElement !== 'undefined'
+            ? HTMLMediaElement.prototype.play
+            : null,
     };
 
     function isVideo(element) {
@@ -58,6 +61,13 @@
 
     function isSource(element) {
         return typeof HTMLSourceElement !== 'undefined' && element instanceof HTMLSourceElement;
+    }
+
+    // MissAV 的正片播放器由 Plyr 包裝；不要因播放器一開始就在視窗內就提前放行。
+    // 正片等到網站真正呼叫 play() 時才載入，片單 .thumbnail 預覽不套用這條規則。
+    function isMissAVMainPlayer(video) {
+        return isVideo(video) && /(^|\\.)missav\\.(?:ai|ws)$/i.test(hostname)
+            && !!video.closest('.plyr') && !video.closest('.thumbnail');
     }
 
     function getOwnerVideo(element) {
@@ -99,6 +109,11 @@
     function hasPending(element) {
         const map = getDeferredMap(element);
         return !!(map && map.has('src'));
+    }
+
+    function hasDeferredMedia(video) {
+        if (hasPending(video)) return true;
+        return Array.from(video.querySelectorAll('source')).some(source => hasPending(source));
     }
 
     function shouldDefer(element) {
@@ -169,6 +184,8 @@
 
     function observeVideo(video) {
         if (!isVideo(video)) return;
+        // MissAV 正片不因為已在視窗內而提早載入，改由 play() 觸發放行。
+        if (isMissAVMainPlayer(video)) return;
         if (!intersectionObserver) {
             // 舊環境沒有 IntersectionObserver 時採取安全退化：直接放行，避免影片永遠無法載入。
             releaseVideo(video);
@@ -282,6 +299,17 @@
     function installHooks() {
         if (hooksInstalled) return;
         hooksInstalled = true;
+
+        // 網站在 hover 預覽或使用者按下播放時呼叫 play()：先還原延遲來源，
+        // 再於同一個呼叫堆疊執行原生 play，避免網站的第一次播放請求落空。
+        if (native.mediaPlay) {
+            HTMLMediaElement.prototype.play = function (...args) {
+                if (isVideo(this) && hasDeferredMedia(this)) {
+                    releaseVideo(this);
+                }
+                return native.mediaPlay.apply(this, args);
+            };
+        }
 
         // 攔截 video.src 與 source.src 的 JavaScript property setter。
         if (native.videoSrc && native.videoSrc.configurable) {
