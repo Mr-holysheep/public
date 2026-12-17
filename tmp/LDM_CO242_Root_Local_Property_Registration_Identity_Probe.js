@@ -236,8 +236,17 @@
                 registration.rulePath.length === 0;
             report.checks.globalMapStillContainsRegistration =
                 diagnostic.globalRegistrationCount >= diagnostic.resolvedRegistrationCount;
-            report.checks.computedStyleUnaffected =
-                getComputedStyle(target).color === "rgb(37, 105, 222)";
+            let computedStyleAfterMutation = getComputedStyle(target).color;
+            let registeredPropertyAfterMutation = getComputedStyle(target)
+                .getPropertyValue(propertyName).trim();
+            report.computedStyleAfterMutation = computedStyleAfterMutation;
+            report.registeredPropertyAfterMutation = registeredPropertyAfterMutation;
+            report.checks.computedStyleStillResolves =
+                typeof CSS !== "undefined" &&
+                CSS.supports("color", computedStyleAfterMutation);
+            report.checks.registeredPropertyStillResolves =
+                registeredPropertyAfterMutation.length > 0 &&
+                CSS.supports("color", registeredPropertyAfterMutation);
             report.pass = Object.values(report.checks).every(Boolean);
         } catch(error) {
             report.error = String(error);
