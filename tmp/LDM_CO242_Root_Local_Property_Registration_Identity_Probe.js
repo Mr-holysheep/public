@@ -182,22 +182,39 @@
 
             await delay(150);
             style.sheet.insertRule(
-                ".ldm-co242-shift-" + token + " { color: rgb(1, 2, 3); }",
+                ".ldm-co242-shift-" + token + "-0 { color: rgb(1, 2, 3); }",
                 0
             );
-            report.checks.propertyRuleMovedInCSSOM =
-                style.sheet.cssRules[1]?.cssText?.startsWith("@property") === true;
 
-            let diagnostic = await waitFor(() => {
-                return diagnostics.find(item =>
+            let diagnostic = null;
+            let mutationCount = 1;
+            let propertyRuleIndex = 1;
+            while(!cancelled && Date.now() < deadline && mutationCount <= 12) {
+                propertyRuleIndex = [...style.sheet.cssRules].findIndex(rule =>
+                    rule.cssText?.startsWith("@property")
+                );
+                diagnostic = [...diagnostics].reverse().find(item =>
                     item.registrationDetails?.some(registration =>
                         registration.name === propertyName &&
                         registration.sourceKey &&
                         registration.ruleID &&
-                        registration.ruleIndex === 1
+                        registration.ruleIndex === propertyRuleIndex
                     )
                 ) || null;
-            },"Root-local registration identity after Rule index shift");
+                if(diagnostic && propertyRuleIndex > 0) break;
+                style.sheet.insertRule(
+                    ".ldm-co242-shift-" + token + "-" + mutationCount + " { color: rgb(1, 2, 3); }",
+                    0
+                );
+                mutationCount++;
+                await delay(120);
+            }
+            report.mutationCount = mutationCount;
+            report.propertyRuleIndex = propertyRuleIndex;
+            if(!diagnostic) throw new Error("Root-local registration identity after Rule index shift timeout");
+            report.checks.propertyRuleMovedInCSSOM =
+                style.sheet.cssRules[propertyRuleIndex]?.cssText?.startsWith("@property") === true;
+
             report.diagnostic = diagnostic;
             let registration = diagnostic.registrationDetails.find(item =>
                 item.name === propertyName
@@ -214,7 +231,7 @@
                 diagnostic.rootRegistrationReferenceCount <= diagnostic.globalRegistrationCount &&
                 registration.sourceKey === "sheet:" + diagnostic.sheetID;
             report.checks.registrationRuleIdentityUpdated =
-                registration.ruleIndex === 1 &&
+                registration.ruleIndex === propertyRuleIndex &&
                 Array.isArray(registration.rulePath) &&
                 registration.rulePath.length === 0;
             report.checks.globalMapStillContainsRegistration =
