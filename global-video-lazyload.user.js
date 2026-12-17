@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         全域影片延遲載入（逐網站開關）
 // @namespace    https://example.local/global-video-lazyload
-// @version      0.4.0
-// @description  通用影片延遲載入：支援 Hls.js loadSource 延遲、排除縮圖預覽，並保留 Fetch/XHR 播放清單後備攔截；可逐網域開關。
+// @version      0.4.1
+// @description  通用影片延遲載入：以 script load 與輪詢確保掛接 Hls.js loadSource，排除縮圖預覽並保留 Fetch/XHR 後備攔截；可逐網域開關。
 // @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
@@ -49,6 +49,8 @@
     const patchedHlsConstructors = new WeakSet();
     const bypassHlsLoadSource = new WeakSet();
     let hlsGlobalHookInstalled = false;
+    let hlsDiscoveryStartedAt = 0;
+    let hlsDiscoveryTimer = null;
     let networkHooksInstalled = false;
     let loaderTimerHooksInstalled = false;
     const loaderTimerRecords = new Map();
@@ -710,13 +712,20 @@
     }
 
     function patchHlsConstructor(HlsConstructor) {
-        if (typeof HlsConstructor !== 'function' || !HlsConstructor.prototype) return;
-        if (patchedHlsConstructors.has(HlsConstructor)) return;
+        if (typeof HlsConstructor !== 'function' || !HlsConstructor.prototype) return false;
+        if (patchedHlsConstructors.has(HlsConstructor)) return true;
 
         const prototype = HlsConstructor.prototype;
         const originalAttachMedia = prototype.attachMedia;
         const originalLoadSource = prototype.loadSource;
-        if (typeof originalAttachMedia !== 'function' || typeof originalLoadSource !== 'function') return;
+        if (typeof originalAttachMedia !== 'function' || typeof originalLoadSource !== 'function') {
+            console.debug('[Video Lazy Load] 偵測到 Hls 全域值，但缺少 attachMedia/loadSource', {
+                type: typeof HlsConstructor,
+                attachMedia: typeof originalAttachMedia,
+                loadSource: typeof originalLoadSource,
+            });
+            return false;
+        }
 
         patchedHlsConstructors.add(HlsConstructor);
 
@@ -760,12 +769,49 @@
             return;
         };
 
-        console.debug('[Video Lazy Load] 已掛接 Hls.js API 攔截器');
+        console.info('[Video Lazy Load] 已掛接 Hls.js API 攔截器', {
+            version: HlsConstructor.version || HlsConstructor.VERSION || 'unknown',
+        });
+        return true;
+    }
+
+    function tryPatchCurrentHls(source = 'discovery') {
+        let candidates = [];
+        try {
+            const value = window.Hls;
+            if (value) candidates.push(value);
+            if (value && value.default) candidates.push(value.default);
+        } catch (_) {}
+
+        for (const candidate of candidates) {
+            if (patchHlsConstructor(candidate)) {
+                if (hlsDiscoveryTimer !== null) {
+                    native.clearTimeout.call(window, hlsDiscoveryTimer);
+                    hlsDiscoveryTimer = null;
+                }
+                console.info('[Video Lazy Load] Hls.js API 已就緒', { source });
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function scheduleHlsDiscovery() {
+        if (tryPatchCurrentHls('poll')) return;
+
+        if (performance.now() - hlsDiscoveryStartedAt >= 60000) {
+            hlsDiscoveryTimer = null;
+            console.warn('[Video Lazy Load] 60 秒內未找到可掛接的 window.Hls；此頁將僅使用 Fetch/XHR 後備攔截');
+            return;
+        }
+
+        hlsDiscoveryTimer = native.setTimeout.call(window, scheduleHlsDiscovery, 50);
     }
 
     function installHlsGlobalHook() {
         if (hlsGlobalHookInstalled) return;
         hlsGlobalHookInstalled = true;
+        hlsDiscoveryStartedAt = performance.now();
 
         const descriptor = Object.getOwnPropertyDescriptor(window, 'Hls');
         let currentValue;
@@ -773,25 +819,41 @@
 
         if (currentValue) patchHlsConstructor(currentValue);
 
-        if (descriptor && descriptor.configurable === false) {
-            console.info('[Video Lazy Load] window.Hls 屬性不可設定，無法安裝 Hls.js API 攔截器');
-            return;
+        if (!descriptor || descriptor.configurable !== false) {
+            try {
+                Object.defineProperty(window, 'Hls', {
+                    configurable: true,
+                    enumerable: descriptor ? descriptor.enumerable : true,
+                    get() {
+                        return currentValue;
+                    },
+                    set(value) {
+                        currentValue = value;
+                        patchHlsConstructor(value);
+                    },
+                });
+            } catch (error) {
+                console.warn('[Video Lazy Load] 安裝 Hls.js 全域 setter 失敗，改用載入事件偵測', error);
+            }
+        } else if (!currentValue) {
+            console.info('[Video Lazy Load] window.Hls 已存在不可設定的空全域屬性，啟用載入事件與輪詢偵測');
         }
 
-        try {
-            Object.defineProperty(window, 'Hls', {
-                configurable: true,
-                enumerable: descriptor ? descriptor.enumerable : true,
-                get() {
-                    return currentValue;
-                },
-                set(value) {
-                    currentValue = value;
-                    patchHlsConstructor(value);
-                },
-            });
-        } catch (error) {
-            console.warn('[Video Lazy Load] 安裝 Hls.js 全域攔截器失敗', error);
+        // The load event fires after an external script executes. This catches UMD globals
+        // declared as non-configurable window properties before the library assigns its constructor.
+        document.addEventListener('load', event => {
+            const target = event.target;
+            if (!(target instanceof HTMLScriptElement)) return;
+            const src = String(target.src || target.getAttribute('src') || '');
+            if (/hls(?:\.min)?\.js(?:[?#]|$)/i.test(src)) {
+                tryPatchCurrentHls('script-load:' + src);
+            }
+        }, true);
+
+        // Polling is a fallback for dynamic script loaders and cases where window.Hls cannot be redefined.
+        // Use the captured native timer to avoid interacting with the generic timeout wrapper.
+        if (!tryPatchCurrentHls('initial')) {
+            scheduleHlsDiscovery();
         }
     }
 
