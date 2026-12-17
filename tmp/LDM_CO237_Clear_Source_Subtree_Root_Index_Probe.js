@@ -2,7 +2,7 @@
     let previous = window.__LDM_CO237_CLEAR_SOURCE_SUBTREE_ROOT_INDEX_PROBE__;
     if(previous?.cleanup) previous.cleanup();
 
-    let expectedContentBuildId = "LDM-CONTENT-20261217-CO237";
+    let expectedContentBuildId = "LDM-CONTENT-20261217-CO238";
     let expectedMainBuildId = "LDM-MAIN-202612172247-MA15";
     let token = Math.random().toString(36).slice(2,10);
     let contentRequestEvent = "ldm-content-build-id-query-v1-event";
@@ -10,7 +10,7 @@
     let mainRequestEvent = "ldm-main-build-id-query-v1-event";
     let mainResponseEvent = "ldm-main-build-id-response-v1-event";
     let diagnosticEvent = "ldm-co237-clear-source-subtree-root-index-diagnostic-v1-event";
-    let diagnosticRevision = "CO237-CLEAR-SOURCE-SUBTREE-ROOT-INDEX-DIAG-1";
+    let diagnosticRevision = "CO237-CLEAR-SOURCE-SUBTREE-ROOT-INDEX-DIAG-2";
     let fixtureBase = "https://raw.githubusercontent.com/Mr-holysheep/public/main/tmp/";
     let fixtureAUrl = fixtureBase + "LDM_CO237_Clear_Subtree_Fixture_A.css?probe=" + token;
     let fixtureCUrl = fixtureBase + "LDM_CO237_Clear_Subtree_Fixture_C.css?probe=" + token;
@@ -263,6 +263,20 @@
                     diagnostic.sourceIndexCount * diagnostic.sourceIndexPassCount;
             report.checks.rootSourceIsNotPreservedForImportDeletion =
                 diagnostic.preserveRootSource === false;
+
+            let outputMutation = await waitFor(() => {
+                return diagnostics.find(item =>
+                    item.phase === "output-mutation-commit" &&
+                    item.sourceKey === sourceA?.sourceKey
+                ) || null;
+            },"Import subtree output mutation commit signal");
+            report.outputMutation = outputMutation;
+            report.checks.outputMutationWasCommitted =
+                outputMutation.committedOutputMutation === true &&
+                outputMutation.removedDeclarationRefCount >= 2;
+            report.checks.simpleSubtreeUsesIncrementalOutputSync =
+                outputMutation.requiresOutputSheetRebuild === false &&
+                outputMutation.outputMutationRequiresRebuild === false;
 
             let after = await waitFor(() => {
                 let targetColor = getComputedStyle(target).color;
