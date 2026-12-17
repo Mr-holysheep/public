@@ -1644,10 +1644,8 @@
 
         if (enabled) {
             startWatching(true);
-            console.info(`[Video Lazy Load] ${hostname}: 已啟用（只攔截尚未開始載入的影片）`);
         } else {
             stopWatchingAndRelease();
-            console.info(`[Video Lazy Load] ${hostname}: 已停用，已放行暫存中的影片`);
         }
     }
 
@@ -1655,8 +1653,6 @@
 
     if (enabled) {
         startWatching(false);
-        console.info(`[Video Lazy Load] ${hostname}: 已啟用，距離視窗 ${ROOT_MARGIN} 內放行影片`);
     } else {
-        console.info(`[Video Lazy Load] ${hostname}: 已停用`);
     }
 })();
