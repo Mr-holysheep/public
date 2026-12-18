@@ -110,15 +110,27 @@
     }
 
     function parseComputedColor(value) {
-        let match = typeof value === "string" && value.match(/^rgba?\((.*)\)$/i);
+        if(typeof value !== "string") return null;
+        let match = value.match(/^rgba?\((.*)\)$/i);
+        let isSrgb = false;
+        if(!match) {
+            match = value.match(/^color\(srgb\s+([^)]*)\)$/i);
+            isSrgb = !!match;
+        }
         if(!match) return null;
         let numbers = match[1].match(/[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/gi);
         if(!numbers || numbers.length < 3) return null;
-        return [
+        let channels = [
             Number(numbers[0]),
             Number(numbers[1]),
-            Number(numbers[2]),
-            numbers.length > 3 ? Number(numbers[3]) : 1
+            Number(numbers[2])
+        ];
+        if(isSrgb) channels = channels.map(value => value * 255);
+        return [
+            channels[0],
+            channels[1],
+            channels[2],
+            !isSrgb && numbers.length > 3 ? Number(numbers[3]) : 1
         ];
     }
 
@@ -309,11 +321,11 @@
         else if(test.compare === "raw-alpha") expectedColor = [48, 50, 51, 0.65];
         else if(test.compare === "raw-hsl") expectedColor = [45, 51, 57, 1];
         else if(test.compare === "alpha-background") expectedColor = baselines["alpha-background"];
+        else if(test.compare === "relative") expectedColor = baselines.rgb;
         else expectedColor = baselines[test.compare];
 
-        let computedMatch = test.compare === "mix" || test.compare === "relative"
-            ? !!baselines[test.compare + "Text"] &&
-                compactCss(computed) === baselines[test.compare + "Text"]
+        let computedMatch = test.compare === "mix"
+            ? !!baselines.mixText && compactCss(computed) === baselines.mixText
             : sameColor(computedColor, expectedColor);
         let aliasUseMatch = aliasUse === test.aliasUse;
         let aliasDefinitionMatch = test.aliasDefinition === undefined ||
