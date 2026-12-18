@@ -279,9 +279,13 @@
 
             await waitFor(() => {
                 let properties = readLdmOutputProperties();
-                return ["color","background-color","border-color","outline-color"].every(property =>
+                let hasBorderColorOutput = properties.includes("border-color") ||
+                    ["border-top-color","border-right-color","border-bottom-color","border-left-color"].every(property =>
+                        properties.includes(property)
+                    );
+                return ["color","background-color","outline-color"].every(property =>
                     properties.includes(property)
-                );
+                ) && hasBorderColorOutput;
             },"LDM Output rules for all four probe declarations");
 
             report.outputProperties = readLdmOutputProperties();
@@ -292,10 +296,14 @@
                 borderTopColor:computedStyle.borderTopColor,
                 outlineColor:computedStyle.outlineColor
             };
-            report.checks.outputRulesContainAllFourProperties =
-                ["color","background-color","border-color","outline-color"].every(property =>
+            let hasBorderColorOutput = report.outputProperties.includes("border-color") ||
+                ["border-top-color","border-right-color","border-bottom-color","border-left-color"].every(property =>
                     report.outputProperties.includes(property)
                 );
+            report.checks.outputRulesContainAllFourProperties =
+                ["color","background-color","outline-color"].every(property =>
+                    report.outputProperties.includes(property)
+                ) && hasBorderColorOutput;
             report.checks.computedColorsAreValid =
                 CSS.supports("color",report.computed.color) &&
                 CSS.supports("color",report.computed.backgroundColor) &&
