@@ -11,6 +11,7 @@
     let mainResponseEvent = "ldm-main-build-id-response-v1-event";
     let diagnosticEvent = "ldm-co249-root-layer-source-index-diagnostic-v1-event";
     let diagnosticRevision = "CO249-ROOT-LAYER-SOURCE-INDEX-DIAG-1";
+    let probeRevision = "CO249-ROOT-LAYER-SOURCE-INDEX-PROBE-2";
     let expectedLayerNames = [
         "co249-probe-alpha",
         "co249-probe-beta",
@@ -101,6 +102,16 @@
         return [...result].sort();
     }
 
+    function hasRequiredOutputProperties(properties) {
+        let hasBorderColorOutput = properties.includes("border-color") ||
+            ["border-top-color","border-right-color","border-bottom-color","border-left-color"].every(property =>
+                properties.includes(property)
+            );
+        return ["color","background-color","outline-color"].every(property =>
+            properties.includes(property)
+        ) && hasBorderColorOutput;
+    }
+
     function waitFor(predicate,label) {
         return (async () => {
             while(!cancelled && Date.now() < deadline) {
@@ -135,6 +146,7 @@
     api.promise = (async () => {
         let report = {
             test:"CO249 collectRootLayerEventStream Root-local Source Index Runtime",
+            probeRevision,
             expectedContentBuildId,
             expectedMainBuildId,
             expectedLayerNames,
@@ -277,18 +289,10 @@
             report.checks.rootIndexVisitsOnlySelectedRoots =
                 diagnostic.rootIndexKeyVisitCount <= diagnostic.globalSourceCount;
 
-            await waitFor(() => {
+            report.outputProperties = await waitFor(() => {
                 let properties = readLdmOutputProperties();
-                let hasBorderColorOutput = properties.includes("border-color") ||
-                    ["border-top-color","border-right-color","border-bottom-color","border-left-color"].every(property =>
-                        properties.includes(property)
-                    );
-                return ["color","background-color","outline-color"].every(property =>
-                    properties.includes(property)
-                ) && hasBorderColorOutput;
+                return hasRequiredOutputProperties(properties) ? properties : null;
             },"LDM Output rules for all four probe declarations");
-
-            report.outputProperties = readLdmOutputProperties();
             let computedStyle = getComputedStyle(target);
             report.computed = {
                 color:computedStyle.color,
@@ -296,14 +300,8 @@
                 borderTopColor:computedStyle.borderTopColor,
                 outlineColor:computedStyle.outlineColor
             };
-            let hasBorderColorOutput = report.outputProperties.includes("border-color") ||
-                ["border-top-color","border-right-color","border-bottom-color","border-left-color"].every(property =>
-                    report.outputProperties.includes(property)
-                );
             report.checks.outputRulesContainAllFourProperties =
-                ["color","background-color","outline-color"].every(property =>
-                    report.outputProperties.includes(property)
-                ) && hasBorderColorOutput;
+                hasRequiredOutputProperties(report.outputProperties);
             report.checks.computedColorsAreValid =
                 CSS.supports("color",report.computed.color) &&
                 CSS.supports("color",report.computed.backgroundColor) &&
@@ -339,6 +337,7 @@
         expectedContentBuildId,
         expectedMainBuildId,
         diagnosticRevision,
+        probeRevision,
         handshakeTimeoutMs:250,
         testTimeoutMs:6500,
         expectedLayerNames
