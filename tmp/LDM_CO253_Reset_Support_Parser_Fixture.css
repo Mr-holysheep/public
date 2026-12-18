@@ -18,7 +18,7 @@
     background-repeat: space round;
     background-repeat-x: repeat;
     background-repeat-y: no-repeat;
-    background-size: 17px 19px;
+    background-size: 17px 19px !important;
 }
 .ldm-co253-rs-worker-border-before {
     border-image-source: url("./LDM_CO253_Reset_Support_Parser_Fixture.svg");
