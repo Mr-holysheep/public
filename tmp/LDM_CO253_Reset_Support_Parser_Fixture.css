@@ -28,6 +28,9 @@
     border-image-repeat: round;
     border: 3px solid #304050;
 }
+.ldm-co253-rs-worker-border-image-shorthand {
+    border-image: linear-gradient(45deg, #203040, #8090a0) 20 / 5px / 2px round;
+}
 .ldm-co253-rs-worker-border-after {
     border: 3px solid #304050;
     border-image-source: url("./LDM_CO253_Reset_Support_Parser_Fixture.svg");
