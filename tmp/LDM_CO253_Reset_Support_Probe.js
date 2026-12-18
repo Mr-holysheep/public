@@ -662,8 +662,13 @@
             report.parserStylesheetLoad = loadResult;
             report.crossOriginCssom = readCrossOriginCssomState();
             report.checks.parserStylesheetLoaded = loadResult.status === "loaded";
+            report.checks.parserStylesheetCrossOriginBlocked =
+                report.crossOriginCssom.cssRulesError?.startsWith("SecurityError") === true;
             if(!report.checks.parserStylesheetLoaded) {
                 throw new Error("Cross-origin Parser Worker fixture stylesheet did not load.");
+            }
+            if(!report.checks.parserStylesheetCrossOriginBlocked) {
+                throw new Error("Fixture stylesheet is not CSSOM-blocked; Parser Worker path is not isolated.");
             }
 
             let requiredCases = declarationCases.filter(test => test.mandatory && supports(test.property, test.supportValue));
