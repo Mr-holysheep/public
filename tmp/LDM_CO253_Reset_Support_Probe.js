@@ -4,7 +4,7 @@
 
     let expectedContentBuildId = "LDM-CONTENT-20261218-CO253";
     let expectedMainBuildId = "LDM-MAIN-202612172247-MA15";
-    let parserStylesheetUrl = "https://cdn.jsdelivr.net/gh/Mr-holysheep/public@75b577d8e9e8d3e16dfe3144f317e5aa8575e873/tmp/LDM_CO253_Reset_Support_Parser_Fixture.css";
+    let parserStylesheetUrl = "https://cdn.jsdelivr.net/gh/Mr-holysheep/public@016496c435acb8949013c77519e60cee18dd3154/tmp/LDM_CO253_Reset_Support_Parser_Fixture.css";
     let parserAssetUrl = new URL("./LDM_CO253_Reset_Support_Parser_Fixture.svg", parserStylesheetUrl).href;
     let token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let prefix = "ldm-co253-reset-" + token;
@@ -456,7 +456,7 @@
                 if(settled) return;
                 settled = true;
                 resolve({ status: "timeout" });
-            }, 6000);
+            }, 5000);
             linkNode.addEventListener("load", () => {
                 if(settled) return;
                 settled = true;
@@ -598,7 +598,7 @@
 
     async function removeFixtureAndWait() {
         removeNodes();
-        let deadline = Date.now() + 3500;
+        let deadline = Date.now() + 2500;
         while(Date.now() < deadline) {
             let output = collectOutputRules();
             let remains = output.rules.some(item =>
@@ -667,7 +667,7 @@
             }
 
             let requiredCases = declarationCases.filter(test => test.mandatory && supports(test.property, test.supportValue));
-            let deadline = Date.now() + 8500;
+            let deadline = Date.now() + 6500;
             let output = { rules: [], sheets: [] };
             let missingRequired = [];
             while(!cancelled && Date.now() < deadline) {
@@ -758,7 +758,7 @@
         expectedMainBuildId,
         parserStylesheetUrl,
         cssomCaseCount: 11,
-        timeoutMs: 6000 + 8500
+        timeoutMs: 5000 + 6500
     });
     return api;
 })();
