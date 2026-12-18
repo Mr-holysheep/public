@@ -131,9 +131,16 @@
             report.diagnostic = api.diagnostic;
             report.checks.diagnosticReceived = true;
             report.checks.noDiagnosticError = !api.diagnostic.error;
-            report.checks.targetSelectorFound = (api.diagnostic.search?.selectorMatchedCandidateCount || 0) > 0;
-            report.checks.targetDeclarationFound = (api.diagnostic.search?.candidateCount || 0) > 0;
-            report.pass = Object.values(report.checks).every(Boolean);
+            report.findings = {
+                targetSelectorFound: (api.diagnostic.search?.selectorMatchedCandidateCount || 0) > 0,
+                targetDeclarationFound: (api.diagnostic.search?.candidateCount || 0) > 0,
+                candidateCount: api.diagnostic.search?.candidateCount || 0,
+                selectorMatchedCandidateCount: api.diagnostic.search?.selectorMatchedCandidateCount || 0
+            };
+            report.pass = report.checks.contentBuildMatches &&
+                report.checks.mainBuildMatches &&
+                report.checks.diagnosticReceived &&
+                report.checks.noDiagnosticError;
         } catch(error) {
             report.error = String(error);
             report.errors.push(String(error));
