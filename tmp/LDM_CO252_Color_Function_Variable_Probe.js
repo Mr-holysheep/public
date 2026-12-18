@@ -324,9 +324,13 @@
             ) || outputValue.toLowerCase().includes("var(" + test.alphaName.toLowerCase())
             : null;
         let alphaPreservedMatch = !test.alphaName || alphaPreserved === true;
+        let sourceDefinitionOutputCount = test.variableName
+            ? (styleInfo.propertyValues[test.variableName] || []).length
+            : 0;
         let variableValuePreserved = null;
         if(test.rawValue && test.mode === "definition") {
-            variableValuePreserved = styleInfo.aliasDefinitions.length === 0 &&
+            variableValuePreserved = sourceDefinitionOutputCount === 0 &&
+                styleInfo.aliasDefinitions.length === 0 &&
                 compactCss(outputValue) === compactCss("var(" + test.variableName + ")");
         } else if(test.rawValue && test.mode === "direct") {
             variableValuePreserved = compactCss(outputValue) === compactCss(test.value);
@@ -353,6 +357,7 @@
             aliasUse,
             aliasDefinitionCount: styleInfo.aliasDefinitions.length,
             aliasDefinitions: styleInfo.aliasDefinitions,
+            sourceDefinitionOutputCount,
             computed,
             expectedComputed: expectedColor,
             checks,
