@@ -4,7 +4,7 @@
 
     let expectedContentBuildId = "LDM-CONTENT-20261218-CO253";
     let expectedMainBuildId = "LDM-MAIN-202612172247-MA15";
-    let parserStylesheetUrl = "https://cdn.jsdelivr.net/gh/Mr-holysheep/public@bf7c3357693a3aae9a73e68db88726c39fa423bc/tmp/LDM_CO253_Reset_Support_Parser_Fixture.css";
+    let parserStylesheetUrl = "https://cdn.jsdelivr.net/gh/Mr-holysheep/public@75b577d8e9e8d3e16dfe3144f317e5aa8575e873/tmp/LDM_CO253_Reset_Support_Parser_Fixture.css";
     let parserAssetUrl = new URL("./LDM_CO253_Reset_Support_Parser_Fixture.svg", parserStylesheetUrl).href;
     let token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let prefix = "ldm-co253-reset-" + token;
@@ -301,8 +301,11 @@
 
     function addAllDeclarationExpectations(cssomPrefix) {
         function addBoth(suffix, property, expected, supportValue, options = {}) {
+            let cssomExpected = options.cssomExpected || expected;
+            let cssomOptions = Object.assign({}, options);
+            delete cssomOptions.cssomExpected;
             addDeclarationCase("parser-worker", ".ldm-co253-rs-worker-" + suffix, property, expected, supportValue, options);
-            addDeclarationCase("cssom", "#" + cssomPrefix + suffix, property, expected, supportValue, options);
+            addDeclarationCase("cssom", "#" + cssomPrefix + suffix, property, cssomExpected, supportValue, cssomOptions);
         }
 
         addBoth("bg-before", "background-clip", "text", "text", { mandatory: true });
@@ -340,7 +343,10 @@
             ]) {
                 addBoth(selector, item[0], item[1], item[2], {
                     mode: item[3] === "url" ? "url" : "exact",
-                    mandatory: item[0] === "border-image-source" || item[0] === "border-image-slice"
+                    mandatory: item[0] === "border-image-source" || item[0] === "border-image-slice",
+                    cssomExpected: item[3] === "url"
+                        ? new URL("./LDM_CO253_Reset_Support_Parser_Fixture.svg", document.baseURI).href
+                        : item[1]
                 });
             }
         }
@@ -387,7 +393,11 @@
             ["background-image", parserAssetUrl, 'url("./LDM_CO253_Reset_Support_Parser_Fixture.svg")'],
             ["border-image-source", parserAssetUrl, 'url("./LDM_CO253_Reset_Support_Parser_Fixture.svg")']
         ]) {
-            addBoth("url", item[0], item[1], item[2], { mode: "url", mandatory: true });
+            addBoth("url", item[0], item[1], item[2], {
+                mode: "url",
+                mandatory: true,
+                cssomExpected: new URL("./LDM_CO253_Reset_Support_Parser_Fixture.svg", document.baseURI).href
+            });
         }
     }
 
@@ -406,9 +416,9 @@
     }
 
     function addComputedExpectations(cssomPrefix) {
-        function addBoth(suffix, property, expected, mode = "exact") {
+        function addBoth(suffix, property, expected, mode = "exact", cssomExpected = expected) {
             addComputedCase("parser-worker", "ldm-co253-rs-worker-" + suffix, property, expected, mode);
-            addComputedCase("cssom", cssomPrefix + suffix, property, expected, mode);
+            addComputedCase("cssom", cssomPrefix + suffix, property, cssomExpected, mode);
         }
 
         addBoth("bg-before", "background-clip", "border-box");
@@ -417,7 +427,8 @@
         addBoth("bg-after", "background-blend-mode", "screen");
         addBoth("border-before", "border-image-source", "none");
         addBoth("border-before", "border-image-slice", "100%");
-        addBoth("border-after", "border-image-source", parserAssetUrl, "contains");
+        addBoth("border-after", "border-image-source", parserAssetUrl, "contains",
+            new URL("./LDM_CO253_Reset_Support_Parser_Fixture.svg", document.baseURI).href);
         addBoth("border-after", "border-image-slice", "22");
         addBoth("outline-before", "outline-width", "2px");
         addBoth("outline-before", "outline-style", "solid");
@@ -439,6 +450,26 @@
         linkNode.rel = "stylesheet";
         linkNode.href = parserStylesheetUrl;
         linkNode.id = prefix + "-parser-link";
+        api.stylesheetLoadPromise = new Promise(resolve => {
+            let settled = false;
+            let timeoutId = setTimeout(() => {
+                if(settled) return;
+                settled = true;
+                resolve({ status: "timeout" });
+            }, 6000);
+            linkNode.addEventListener("load", () => {
+                if(settled) return;
+                settled = true;
+                clearTimeout(timeoutId);
+                resolve({ status: "loaded" });
+            }, { once: true });
+            linkNode.addEventListener("error", () => {
+                if(settled) return;
+                settled = true;
+                clearTimeout(timeoutId);
+                resolve({ status: "error" });
+            }, { once: true });
+        });
         (document.head || document.documentElement).appendChild(linkNode);
 
         addAllDeclarationExpectations(cssomPrefix);
@@ -627,26 +658,7 @@
             }
 
             let cssomPrefix = createFixtures();
-            let loadResult = await new Promise(resolve => {
-                let settled = false;
-                let timeoutId = setTimeout(() => {
-                    if(settled) return;
-                    settled = true;
-                    resolve({ status: "timeout" });
-                }, 6000);
-                linkNode.addEventListener("load", () => {
-                    if(settled) return;
-                    settled = true;
-                    clearTimeout(timeoutId);
-                    resolve({ status: "loaded" });
-                }, { once: true });
-                linkNode.addEventListener("error", () => {
-                    if(settled) return;
-                    settled = true;
-                    clearTimeout(timeoutId);
-                    resolve({ status: "error" });
-                }, { once: true });
-            });
+            let loadResult = await api.stylesheetLoadPromise;
             report.parserStylesheetLoad = loadResult;
             report.crossOriginCssom = readCrossOriginCssomState();
             report.checks.parserStylesheetLoaded = loadResult.status === "loaded";
