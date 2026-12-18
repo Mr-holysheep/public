@@ -1,0 +1,72 @@
+/* CO253 Reset Support Parser Worker Fixture */
+.ldm-co253-rs-worker-bg-before {
+    background-clip: text;
+    background-blend-mode: multiply;
+    background: linear-gradient(45deg, #203040, #8090a0);
+}
+.ldm-co253-rs-worker-bg-after {
+    background: linear-gradient(45deg, #203040, #8090a0);
+    background-clip: text;
+    background-blend-mode: screen;
+}
+.ldm-co253-rs-worker-bg-longhands {
+    background-attachment: fixed;
+    background-origin: content-box;
+    background-position: 12px 34px;
+    background-position-x: right;
+    background-position-y: bottom;
+    background-repeat: space round;
+    background-repeat-x: repeat;
+    background-repeat-y: no-repeat;
+    background-size: 17px 19px;
+}
+.ldm-co253-rs-worker-border-before {
+    border-image-source: url("./LDM_CO253_Reset_Support_Parser_Fixture.svg");
+    border-image-slice: 20;
+    border-image-width: 2;
+    border-image-outset: 1;
+    border-image-repeat: round;
+    border: 3px solid #304050;
+}
+.ldm-co253-rs-worker-border-after {
+    border: 3px solid #304050;
+    border-image-source: url("./LDM_CO253_Reset_Support_Parser_Fixture.svg");
+    border-image-slice: 22;
+    border-image-width: 3;
+    border-image-outset: 2;
+    border-image-repeat: repeat;
+}
+.ldm-co253-rs-worker-border-longhands {
+    border-width: 3px 4px;
+    border-style: dashed dotted;
+    border-top-width: 9px;
+    border-left-style: double;
+    border-block-width: 5px 6px;
+    border-inline-style: dashed;
+    border-block-start-width: 8px;
+    border-inline-end-style: double;
+}
+.ldm-co253-rs-worker-outline-before {
+    outline-width: 9px;
+    outline-style: dashed;
+    outline: 2px solid #405060;
+}
+.ldm-co253-rs-worker-outline-after {
+    outline: 2px solid #405060;
+    outline-width: 9px;
+    outline-style: dashed;
+}
+.ldm-co253-rs-worker-vendor {
+    -webkit-background-clip: text;
+    -webkit-background-origin: content-box;
+    background: linear-gradient(45deg, #203040, #8090a0);
+}
+.ldm-co253-rs-worker-raw-var {
+    --co253-clip-mode: content-box;
+    background-clip: var(--co253-clip-mode, padding-box);
+}
+.ldm-co253-rs-worker-url {
+    background-image: url("./LDM_CO253_Reset_Support_Parser_Fixture.svg");
+    border-image-source: url("./LDM_CO253_Reset_Support_Parser_Fixture.svg");
+    border-image-slice: 20;
+}
