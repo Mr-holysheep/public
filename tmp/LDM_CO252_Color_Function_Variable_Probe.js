@@ -110,9 +110,9 @@
     }
 
     function parseComputedColor(value) {
-        let match = typeof value === "string" && value.match(/^rgba?\\((.*)\\)$/i);
+        let match = typeof value === "string" && value.match(/^rgba?\((.*)\)$/i);
         if(!match) return null;
-        let numbers = match[1].match(/[+-]?(?:\\d*\\.)?\\d+(?:e[+-]?\\d+)?/gi);
+        let numbers = match[1].match(/[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/gi);
         if(!numbers || numbers.length < 3) return null;
         return [
             Number(numbers[0]),
@@ -133,8 +133,8 @@
     function compactCss(value) {
         return String(value || "")
             .toLowerCase()
-            .replace(/\\s+/g, " ")
-            .replace(/\\s*([,()/])\\s*/g, "$1")
+            .replace(/\s+/g, " ")
+            .replace(/\s*([,()/])\s*/g, "$1")
             .trim();
     }
 
@@ -248,7 +248,7 @@
                 lines.push(selector + " { " + property + ": " + test.value + "; }");
             }
         }
-        return lines.join("\\n");
+        return lines.join("\n");
     }
 
     function getBaselineColors() {
