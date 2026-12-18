@@ -45,8 +45,8 @@
         { id: "definition-literal-alpha-legacy-comma", mode: "definition", value: "rgba(48, 50, 51, var(" + names.alpha + ", 1))", aliasUse: true, aliasDefinition: true, compare: "alpha", alphaName: names.alpha },
         { id: "definition-literal-alpha-modern-slash", mode: "definition", value: "rgb(48 50 51 / var(" + names.alpha + ", 1))", aliasUse: true, aliasDefinition: true, compare: "alpha", alphaName: names.alpha },
         { id: "direct-rgb-vector-variable", mode: "direct", value: "rgb(var(" + names.space + "))", aliasUse: true, aliasDefinition: false, compare: "rgb" },
-        { id: "direct-literal-alpha-legacy-comma", mode: "direct", value: "rgba(48, 50, 51, var(" + names.alpha + ", 1))", aliasUse: false, aliasDefinition: false, compare: "alpha" },
-        { id: "direct-literal-alpha-modern-slash", mode: "direct", value: "rgb(48 50 51 / var(" + names.alpha + ", 1))", aliasUse: false, aliasDefinition: false, compare: "alpha" },
+        { id: "direct-literal-alpha-legacy-comma", mode: "direct", value: "rgba(48, 50, 51, var(" + names.alpha + ", 1))", aliasUse: false, aliasDefinition: false, compare: "alpha", alphaName: names.alpha },
+        { id: "direct-literal-alpha-modern-slash", mode: "direct", value: "rgb(48 50 51 / var(" + names.alpha + ", 1))", aliasUse: false, aliasDefinition: false, compare: "alpha", alphaName: names.alpha },
         { id: "nested-custom-property-chain", mode: "nested", value: "rgba(48, 50, 51, var(" + names.alpha + ", 1))", aliasUse: true, aliasDefinition: true, compare: "alpha", alphaName: names.alpha },
         { id: "noncolor-background-alpha-definition", mode: "definition", property: "background-color", value: "rgba(48, 50, 51, var(" + names.alpha + ", 1))", aliasUse: true, aliasDefinition: true, compare: "alpha-background", alphaName: names.alpha },
         { id: "definition-hsl-single-variable", mode: "definition", value: "hsl(var(" + names.hsl + "))", aliasUse: true, aliasDefinition: true, compare: "hsl" },
@@ -56,10 +56,10 @@
         { id: "unsupported-definition-rgb-three-channels", mode: "definition", value: "rgb(var(" + names.red + "), var(" + names.green + "), var(" + names.blue + "))", aliasUse: false, aliasDefinition: false, compare: "raw", rawValue: true },
         { id: "unsupported-definition-rgba-four-channels", mode: "definition", value: "rgba(var(" + names.red + "), var(" + names.green + "), var(" + names.blue + "), var(" + names.alpha + "))", aliasUse: false, aliasDefinition: false, compare: "raw-alpha", rawValue: true },
         { id: "unsupported-definition-rgb-three-channel-fallbacks", mode: "definition", value: "rgb(var(" + names.red + ", 48), var(" + names.green + ", 50), var(" + names.blue + ", 51))", aliasUse: false, aliasDefinition: false, compare: "raw", rawValue: true },
-        { id: "unsupported-definition-hsl-three-channels", mode: "definition", value: "hsl(var(" + names.h + "), var(" + names.s + "), var(" + names.l + "))", aliasUse: false, aliasDefinition: false, compare: "hsl", rawValue: true },
+        { id: "unsupported-definition-hsl-three-channels", mode: "definition", value: "hsl(var(" + names.h + "), var(" + names.s + "), var(" + names.l + "))", aliasUse: false, aliasDefinition: false, compare: "raw-hsl", rawValue: true },
         { id: "unsupported-direct-rgb-three-channels", mode: "direct", value: "rgb(var(" + names.red + "), var(" + names.green + "), var(" + names.blue + "))", aliasUse: false, aliasDefinition: false, compare: "raw", rawValue: true },
         { id: "unsupported-direct-rgba-four-channels", mode: "direct", value: "rgba(var(" + names.red + "), var(" + names.green + "), var(" + names.blue + "), var(" + names.alpha + "))", aliasUse: false, aliasDefinition: false, compare: "raw-alpha", rawValue: true },
-        { id: "unsupported-direct-hsl-three-channels", mode: "direct", value: "hsl(var(" + names.h + "), var(" + names.s + "), var(" + names.l + "))", aliasUse: false, aliasDefinition: false, compare: "hsl", rawValue: true }
+        { id: "unsupported-direct-hsl-three-channels", mode: "direct", value: "hsl(var(" + names.h + "), var(" + names.s + "), var(" + names.l + "))", aliasUse: false, aliasDefinition: false, compare: "raw-hsl", rawValue: true }
     ];
 
     function delay(ms) {
@@ -182,26 +182,39 @@
         return { rules: result, sheets };
     }
 
-    function findRuleById(output, id) {
+    function findRulesById(output, id) {
         let marker = "#" + id;
-        for(let item of output.rules) {
-            if(item.rule.selectorText.split(",").some(part => part.includes(marker))) return item.rule;
-        }
-        return null;
+        return output.rules.filter(item =>
+            item.rule.selectorText.split(",").some(part => part.includes(marker))
+        ).map(item => item.rule);
     }
 
-    function readRuleStyle(rule) {
-        let properties = {};
-        let aliasDefinitions = [];
-        for(let i = 0; i < rule.style.length; i++) {
-            let name = rule.style.item(i);
-            let value = rule.style.getPropertyValue(name);
-            properties[name] = value;
-            if(name.startsWith("--ldm-") && name !== "--ldm-output-sheet-marker") {
-                aliasDefinitions.push({ name, value });
+    function isGeneratedAliasName(name) {
+        return /^--ldm-[a-z0-9]+-(?:nc-)?v\d+$/i.test(name);
+    }
+
+    function containsGeneratedAliasReference(value) {
+        return /--ldm-[a-z0-9]+-(?:nc-)?v\d+/i.test(String(value || ""));
+    }
+
+    function readRuleStyles(rules) {
+        let propertyValues = {};
+        let aliasDefinitions = new Map();
+        for(let rule of rules) {
+            for(let i = 0; i < rule.style.length; i++) {
+                let name = rule.style.item(i);
+                let value = rule.style.getPropertyValue(name);
+                if(!propertyValues[name]) propertyValues[name] = [];
+                propertyValues[name].push(value);
+                if(isGeneratedAliasName(name)) {
+                    aliasDefinitions.set(name + "\u0000" + value, { name, value });
+                }
             }
         }
-        return { properties, aliasDefinitions };
+        return {
+            propertyValues,
+            aliasDefinitions: [...aliasDefinitions.values()]
+        };
     }
 
     function buildStyleText() {
@@ -270,15 +283,20 @@
             let property = key === "alpha-background" ? "background-color" : "color";
             let computed = getComputedStyle(element).getPropertyValue(property);
             output[key] = parseComputedColor(computed);
+            output[key + "Text"] = compactCss(computed);
         }
         return output;
     }
 
-    function buildCaseResult(test, rule, baselines) {
+    function buildCaseResult(test, rules, baselines) {
         let property = test.property || "color";
-        let styleInfo = readRuleStyle(rule);
-        let outputValue = styleInfo.properties[property] || "";
-        let aliasUse = outputValue.includes("--ldm-");
+        let styleInfo = readRuleStyles(rules);
+        let propertyValues = styleInfo.propertyValues[property] || [];
+        let outputValue = test.aliasUse
+            ? propertyValues.find(containsGeneratedAliasReference) || propertyValues[0] || ""
+            : propertyValues.find(value => !containsGeneratedAliasReference(value)) ||
+                propertyValues[0] || "";
+        let aliasUse = containsGeneratedAliasReference(outputValue);
         let hasAliasDefinition = styleInfo.aliasDefinitions.length > 0;
         let element = document.getElementById(test.elementId);
         let computed = element
@@ -289,26 +307,33 @@
 
         if(test.compare === "raw") expectedColor = [48, 50, 51, 1];
         else if(test.compare === "raw-alpha") expectedColor = [48, 50, 51, 0.65];
+        else if(test.compare === "raw-hsl") expectedColor = [45, 51, 57, 1];
         else if(test.compare === "alpha-background") expectedColor = baselines["alpha-background"];
         else expectedColor = baselines[test.compare];
 
-        let computedMatch = sameColor(computedColor, expectedColor);
+        let computedMatch = test.compare === "mix" || test.compare === "relative"
+            ? !!baselines[test.compare + "Text"] &&
+                compactCss(computed) === baselines[test.compare + "Text"]
+            : sameColor(computedColor, expectedColor);
         let aliasUseMatch = aliasUse === test.aliasUse;
         let aliasDefinitionMatch = test.aliasDefinition === undefined ||
             hasAliasDefinition === test.aliasDefinition;
         let alphaPreserved = test.alphaName
-            ? styleInfo.aliasDefinitions.some(item => item.value.includes("var(" + test.alphaName))
+            ? styleInfo.aliasDefinitions.some(item =>
+                item.value.toLowerCase().includes("var(" + test.alphaName.toLowerCase())
+            ) || outputValue.toLowerCase().includes("var(" + test.alphaName.toLowerCase())
             : null;
         let alphaPreservedMatch = !test.alphaName || alphaPreserved === true;
         let variableValuePreserved = null;
         if(test.rawValue && test.mode === "definition") {
-            variableValuePreserved = compactCss(styleInfo.properties[test.variableName]) === compactCss(test.value);
+            variableValuePreserved = styleInfo.aliasDefinitions.length === 0 &&
+                compactCss(outputValue) === compactCss("var(" + test.variableName + ")");
         } else if(test.rawValue && test.mode === "direct") {
             variableValuePreserved = compactCss(outputValue) === compactCss(test.value);
         }
 
         let checks = {
-            outputRuleFound: !!rule,
+            outputRuleFound: rules.length > 0,
             aliasUseMatchesExpectation: aliasUseMatch,
             aliasDefinitionMatchesExpectation: aliasDefinitionMatch,
             alphaVariablePreserved: alphaPreservedMatch,
@@ -323,6 +348,8 @@
             property,
             sourceValue: test.value,
             outputValue,
+            outputValueCandidates: propertyValues,
+            matchedRuleCount: rules.length,
             aliasUse,
             aliasDefinitionCount: styleInfo.aliasDefinitions.length,
             aliasDefinitions: styleInfo.aliasDefinitions,
@@ -434,7 +461,7 @@
                 output = collectOutputRules();
                 missingIds = cases
                     .map(test => test.elementId)
-                    .filter(id => !findRuleById(output, id));
+                    .filter(id => !findRulesById(output, id).length);
                 let baselineIds = [
                     prefix + "-base-rgb",
                     prefix + "-base-alpha",
@@ -444,7 +471,7 @@
                     prefix + "-base-mix",
                     prefix + "-base-relative"
                 ];
-                let missingBaselines = baselineIds.filter(id => !findRuleById(output, id));
+                let missingBaselines = baselineIds.filter(id => !findRulesById(output, id).length);
                 if(!missingIds.length && !missingBaselines.length) break;
                 await delay(50);
             }
@@ -461,8 +488,8 @@
             let baselines = getBaselineColors();
             report.baselines = baselines;
             report.cases = cases.map(test => {
-                let rule = findRuleById(output, test.elementId);
-                return buildCaseResult(test, rule, baselines);
+                let rules = findRulesById(output, test.elementId);
+                return buildCaseResult(test, rules, baselines);
             });
             report.summary = {
                 passCount: report.cases.filter(item => item.pass).length,
