@@ -42,6 +42,8 @@
 .ldm-co253-rs-worker-border-longhands {
     border-width: 3px 4px;
     border-style: dashed dotted;
+    border-block: 4px dashed #607080;
+    border-inline: 6px solid #708090;
     border-top-width: 9px;
     border-left-style: double;
     border-block-width: 5px 6px;
