@@ -48,7 +48,7 @@
         { id: "direct-literal-alpha-legacy-comma", mode: "direct", value: "rgba(48, 50, 51, var(" + names.alpha + ", 1))", aliasUse: false, aliasDefinition: false, compare: "alpha" },
         { id: "direct-literal-alpha-modern-slash", mode: "direct", value: "rgb(48 50 51 / var(" + names.alpha + ", 1))", aliasUse: false, aliasDefinition: false, compare: "alpha" },
         { id: "nested-custom-property-chain", mode: "nested", value: "rgba(48, 50, 51, var(" + names.alpha + ", 1))", aliasUse: true, aliasDefinition: true, compare: "alpha", alphaName: names.alpha },
-        { id: "noncolor-background-alpha-definition", mode: "definition", property: "background-color", value: "rgba(48, 50, 51, var(" + names.alpha + ", 1))", aliasUse: true, aliasDefinition: true, compare: "alpha", alphaName: names.alpha },
+        { id: "noncolor-background-alpha-definition", mode: "definition", property: "background-color", value: "rgba(48, 50, 51, var(" + names.alpha + ", 1))", aliasUse: true, aliasDefinition: true, compare: "alpha-background", alphaName: names.alpha },
         { id: "definition-hsl-single-variable", mode: "definition", value: "hsl(var(" + names.hsl + "))", aliasUse: true, aliasDefinition: true, compare: "hsl" },
         { id: "definition-oklch-single-variable", mode: "definition", value: "oklch(var(" + names.oklch + "))", aliasUse: true, aliasDefinition: true, compare: "oklch" },
         { id: "direct-color-mix-multiple-variables", mode: "direct", value: "color-mix(in srgb, var(" + names.mixA + ") 50%, var(" + names.mixB + ") 50%)", aliasUse: true, aliasDefinition: false, compare: "mix" },
