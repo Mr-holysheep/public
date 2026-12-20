@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         anti-popup
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-21
+// @version      2026-12-21-2
 // @description  try to take over the world!
 // @author       You
 // @match        http*
 // @run-at       document-start
+// @sandbox      raw
 // @grant        none
 // ==/UserScript==
 
@@ -106,54 +107,155 @@
 
 
     // ==========================================
-    // 4. 阻止廣告程式改寫超連結
+    // 4. 阻止點擊期間劫持連結目的地
     // ==========================================
 
-    const AD_REDIRECT_HOSTS = new Set([
-        "acquaintjokinglyscoring.com"
-    ]);
+    // 記錄目前正在處理的連結點擊。
+    // 網頁在該次點擊期間若試圖改寫同一連結的 href，且目的地不同，就拒絕修改。
+    let activeLinkClick = null;
 
-    function isBlockedAdURL(value) {
+    const nativeGetAttribute = Element.prototype.getAttribute;
+    const nativeSetAttribute = Element.prototype.setAttribute;
+    const nativeSetAttributeNS = Element.prototype.setAttributeNS;
+
+    function getLinkFromEvent(e) {
+        if (typeof e.composedPath === "function") {
+            for (const node of e.composedPath()) {
+                if (
+                    node instanceof HTMLAnchorElement ||
+                    node instanceof HTMLAreaElement
+                ) {
+                    return node;
+                }
+            }
+        }
+
+        const node = e.target instanceof Element
+            ? e.target
+            : e.target?.parentElement;
+
+        return node?.closest("a[href], area[href]") || null;
+    }
+
+    function resolveHref(value) {
         try {
-            const url = new URL(String(value), document.baseURI);
-            return ["http:", "https:"].includes(url.protocol) &&
-                AD_REDIRECT_HOSTS.has(url.hostname.toLowerCase());
+            return new URL(String(value), document.baseURI).href;
         } catch {
-            return false;
+            return String(value);
         }
     }
 
-    function warnBlockedHref(element, value, method) {
-        console.warn(
-            "[Popup Block] 已阻止廣告程式改寫 href：",
-            method,
-            value,
-            "原始連結維持：",
-            element.getAttribute("href")
+    function beginLinkClick(e) {
+        const link = getLinkFromEvent(e);
+        if (!link || link.hasAttribute("download")) return;
+
+        const originalHref = Reflect.apply(
+            nativeGetAttribute,
+            link,
+            ["href"]
         );
+
+        if (originalHref === null) return;
+
+        const state = {
+            event: e,
+            link,
+            originalHref,
+            originalURL: resolveHref(originalHref)
+        };
+
+        activeLinkClick = state;
+
+        // 備援清理：即使頁面阻止事件冒泡，也不留下過期狀態。
+        setTimeout(() => {
+            if (activeLinkClick === state) {
+                activeLinkClick = null;
+            }
+        }, 0);
     }
 
-    // 攔截 jQuery .attr("href", ...) 及原生 setAttribute("href", ...)
-    const nativeSetAttribute = Element.prototype.setAttribute;
+    function endLinkClick(e) {
+        if (activeLinkClick?.event === e) {
+            activeLinkClick = null;
+        }
+    }
 
+    document.addEventListener("click", beginLinkClick, true);
+    document.addEventListener("click", endLinkClick, false);
+    document.addEventListener("auxclick", beginLinkClick, true);
+    document.addEventListener("auxclick", endLinkClick, false);
+
+    function shouldBlockHrefMutation(element, value, method) {
+        const state = activeLinkClick;
+
+        if (!state || state.link !== element) return false;
+
+        const nextURL = resolveHref(value);
+
+        // 同一目的地不算劫持，允許網站做無害的格式調整。
+        if (nextURL === state.originalURL) return false;
+
+        console.warn(
+            "[Popup Block] 已阻止點擊期間改寫連結目的地：",
+            {
+                method,
+                element,
+                originalHref: state.originalHref,
+                attemptedHref: value,
+                attemptedURL: nextURL
+            }
+        );
+
+        return true;
+    }
+
+    // 攔截 jQuery .attr("href", ...)、setAttribute("href", ...)。
     Element.prototype.setAttribute = function (name, value) {
         if (
-            (this instanceof HTMLAnchorElement || this instanceof HTMLAreaElement) &&
             String(name).toLowerCase() === "href" &&
-            isBlockedAdURL(value)
+            (
+                this instanceof HTMLAnchorElement ||
+                this instanceof HTMLAreaElement
+            ) &&
+            shouldBlockHrefMutation(this, value, "setAttribute")
         ) {
-            warnBlockedHref(this, value, "setAttribute");
             return;
         }
 
         return Reflect.apply(nativeSetAttribute, this, [name, value]);
     };
 
-    // 攔截直接指定 a.href / area.href 的情況
+    // 也涵蓋 setAttributeNS("...", "href", ...)。
+    Element.prototype.setAttributeNS = function (namespace, name, value) {
+        const localName = String(name).toLowerCase().split(":").pop();
+
+        if (
+            localName === "href" &&
+            (
+                this instanceof HTMLAnchorElement ||
+                this instanceof HTMLAreaElement
+            ) &&
+            shouldBlockHrefMutation(this, value, "setAttributeNS")
+        ) {
+            return;
+        }
+
+        return Reflect.apply(
+            nativeSetAttributeNS,
+            this,
+            [namespace, name, value]
+        );
+    };
+
+    // 攔截直接指定 anchor.href / area.href。
     function protectHrefProperty(proto) {
         const descriptor = Object.getOwnPropertyDescriptor(proto, "href");
 
-        if (!descriptor?.get || !descriptor?.set || !descriptor.configurable) {
+        if (
+            !descriptor?.get ||
+            !descriptor?.set ||
+            !descriptor.configurable
+        ) {
             return;
         }
 
@@ -162,8 +264,7 @@
             enumerable: descriptor.enumerable,
             get: descriptor.get,
             set(value) {
-                if (isBlockedAdURL(value)) {
-                    warnBlockedHref(this, value, "href setter");
+                if (shouldBlockHrefMutation(this, value, "href setter")) {
                     return;
                 }
 
@@ -174,6 +275,15 @@
 
     protectHrefProperty(HTMLAnchorElement.prototype);
     protectHrefProperty(HTMLAreaElement.prototype);
+
+    // 可從頁面 DevTools Console 檢查是否真的執行在主世界。
+    Object.defineProperty(window, "__antiPopupMainWorldReady", {
+        configurable: true,
+        value: true
+    });
+
+    console.info("[Popup Block] 主世界連結劫持防護已啟動。");
+
 
     // ==========================================
     // 5. HTML 表單攔截
