@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         anti-popup
 // @namespace    http://tampermonkey.net/
-// @version      2026-07-28
+// @version      2026-12-21
 // @description  try to take over the world!
 // @author       You
 // @match        http*
@@ -106,7 +106,62 @@
 
 
     // ==========================================
-    // 4. HTML 表單攔截
+    // 4. 還原遭廣告程式改寫的連結
+    // ==========================================
+
+    const originalHrefs = new WeakMap();
+    const AD_REDIRECT_HOSTS = new Set([
+        "acquaintjokinglyscoring.com"
+    ]);
+
+    function getClickedLink(e) {
+        const node = e.target instanceof Element
+            ? e.target
+            : e.target?.parentElement;
+
+        return node?.closest("a[href], area[href]") || null;
+    }
+
+    // 在網站的 click handler 執行前，備份原始 href
+    document.addEventListener("click", function (e) {
+        const link = getClickedLink(e);
+        if (!link || link.hasAttribute("download")) return;
+
+        originalHrefs.set(link, link.getAttribute("href"));
+    }, true);
+
+    // 網站的 click handler 執行後、瀏覽器執行預設導覽前，還原 href
+    document.addEventListener("click", function (e) {
+        const link = getClickedLink(e);
+        if (!link || !originalHrefs.has(link)) return;
+
+        const originalHref = originalHrefs.get(link);
+        originalHrefs.delete(link);
+
+        const currentHref = link.getAttribute("href");
+        if (!currentHref) return;
+
+        try {
+            const currentURL = new URL(currentHref, location.href);
+
+            if (!AD_REDIRECT_HOSTS.has(currentURL.hostname.toLowerCase())) {
+                return;
+            }
+
+            link.setAttribute("href", originalHref);
+
+            console.warn(
+                "[Popup Block] 已還原遭廣告程式改寫的 href：",
+                currentHref,
+                "→",
+                originalHref
+            );
+        } catch {}
+    }, false);
+
+
+    // ==========================================
+    // 5. HTML 表單攔截
     // ==========================================
 
     document.addEventListener("submit", function (e) {
@@ -138,7 +193,7 @@
 
 
     // ==========================================
-    // 5. 原頁面自動跳轉攔截
+    // 6. 原頁面自動跳轉攔截
     // ==========================================
 
     if (window.navigation?.addEventListener) {
