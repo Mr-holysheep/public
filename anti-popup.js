@@ -106,58 +106,88 @@
 
 
     // ==========================================
-    // 4. 還原遭廣告程式改寫的連結
+    // 4. 阻止廣告程式改寫超連結
     // ==========================================
 
-    const originalHrefs = new WeakMap();
     const AD_REDIRECT_HOSTS = new Set([
         "acquaintjokinglyscoring.com"
     ]);
 
-    function getClickedLink(e) {
+    function isBlockedAdURL(value) {
+        try {
+            const url = new URL(String(value), document.baseURI);
+            return ["http:", "https:"].includes(url.protocol) &&
+                AD_REDIRECT_HOSTS.has(url.hostname.toLowerCase());
+        } catch {
+            return false;
+        }
+    }
+
+    function warnBlockedHref(element, value, method) {
+        console.warn(
+            "[Popup Block] 已阻止廣告程式改寫 href：",
+            method,
+            value,
+            "原始連結維持：",
+            element.getAttribute("href")
+        );
+    }
+
+    // 攔截 jQuery .attr("href", ...) 及原生 setAttribute("href", ...)
+    const nativeSetAttribute = Element.prototype.setAttribute;
+
+    Element.prototype.setAttribute = function (name, value) {
+        if (
+            (this instanceof HTMLAnchorElement || this instanceof HTMLAreaElement) &&
+            String(name).toLowerCase() === "href" &&
+            isBlockedAdURL(value)
+        ) {
+            warnBlockedHref(this, value, "setAttribute");
+            return;
+        }
+
+        return Reflect.apply(nativeSetAttribute, this, [name, value]);
+    };
+
+    // 攔截直接指定 a.href / area.href 的情況
+    function protectHrefProperty(proto) {
+        const descriptor = Object.getOwnPropertyDescriptor(proto, "href");
+
+        if (!descriptor?.get || !descriptor?.set || !descriptor.configurable) {
+            return;
+        }
+
+        Object.defineProperty(proto, "href", {
+            configurable: descriptor.configurable,
+            enumerable: descriptor.enumerable,
+            get: descriptor.get,
+            set(value) {
+                if (isBlockedAdURL(value)) {
+                    warnBlockedHref(this, value, "href setter");
+                    return;
+                }
+
+                return Reflect.apply(descriptor.set, this, [value]);
+            }
+        });
+    }
+
+    protectHrefProperty(HTMLAnchorElement.prototype);
+    protectHrefProperty(HTMLAreaElement.prototype);
+
+    // 備援：在 click capture 階段記錄原始 href，供診斷使用
+    const originalHrefs = new WeakMap();
+
+    document.addEventListener("click", function (e) {
         const node = e.target instanceof Element
             ? e.target
             : e.target?.parentElement;
+        const link = node?.closest("a[href], area[href]");
 
-        return node?.closest("a[href], area[href]") || null;
-    }
-
-    // 在網站的 click handler 執行前，備份原始 href
-    document.addEventListener("click", function (e) {
-        const link = getClickedLink(e);
-        if (!link || link.hasAttribute("download")) return;
-
-        originalHrefs.set(link, link.getAttribute("href"));
+        if (link && !link.hasAttribute("download")) {
+            originalHrefs.set(link, link.getAttribute("href"));
+        }
     }, true);
-
-    // 網站的 click handler 執行後、瀏覽器執行預設導覽前，還原 href
-    document.addEventListener("click", function (e) {
-        const link = getClickedLink(e);
-        if (!link || !originalHrefs.has(link)) return;
-
-        const originalHref = originalHrefs.get(link);
-        originalHrefs.delete(link);
-
-        const currentHref = link.getAttribute("href");
-        if (!currentHref) return;
-
-        try {
-            const currentURL = new URL(currentHref, location.href);
-
-            if (!AD_REDIRECT_HOSTS.has(currentURL.hostname.toLowerCase())) {
-                return;
-            }
-
-            link.setAttribute("href", originalHref);
-
-            console.warn(
-                "[Popup Block] 已還原遭廣告程式改寫的 href：",
-                currentHref,
-                "→",
-                originalHref
-            );
-        } catch {}
-    }, false);
 
 
     // ==========================================
