@@ -175,21 +175,6 @@
     protectHrefProperty(HTMLAnchorElement.prototype);
     protectHrefProperty(HTMLAreaElement.prototype);
 
-    // 備援：在 click capture 階段記錄原始 href，供診斷使用
-    const originalHrefs = new WeakMap();
-
-    document.addEventListener("click", function (e) {
-        const node = e.target instanceof Element
-            ? e.target
-            : e.target?.parentElement;
-        const link = node?.closest("a[href], area[href]");
-
-        if (link && !link.hasAttribute("download")) {
-            originalHrefs.set(link, link.getAttribute("href"));
-        }
-    }, true);
-
-
     // ==========================================
     // 5. HTML 表單攔截
     // ==========================================
