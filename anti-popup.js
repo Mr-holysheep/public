@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         anti-popup
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-21-2
+// @version      2026-12-21-3
 // @description  try to take over the world!
 // @author       You
-// @match        http*
+// @match        *://*/*
 // @run-at       document-start
 // @sandbox      raw
 // @grant        none
