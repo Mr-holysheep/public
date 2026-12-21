@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         anti-popup
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-21-3
+// @version      2026-12-21-4
 // @description  try to take over the world!
 // @author       You
 // @match        *://*/*
@@ -104,6 +104,37 @@
 
     document.addEventListener("click", checkLink, true);
     document.addEventListener("auxclick", checkLink, true);
+
+
+    // ==========================================
+    // 原生中鍵開啟保護
+    // ==========================================
+
+    // 網站的廣告程式可能攔截 auxclick，再自行 window.open 與導向原分頁。
+    // 只停止網站 JavaScript 接收真正的中鍵連結事件，不取消瀏覽器預設動作。
+    window.addEventListener("auxclick", function (e) {
+        if (!e.isTrusted || e.button !== 1) return;
+
+        const node = e.target instanceof Element
+            ? e.target
+            : e.target?.parentElement;
+
+        const link = typeof e.composedPath === "function"
+            ? e.composedPath().find(node =>
+                node instanceof HTMLAnchorElement ||
+                node instanceof HTMLAreaElement
+            )
+            : node?.closest("a[href], area[href]");
+
+        if (!link || link.hasAttribute("download")) return;
+
+        e.stopImmediatePropagation();
+
+        console.info(
+            "[Popup Block] 已阻止網站接管中鍵事件，保留瀏覽器原生開啟：",
+            link.href
+        );
+    }, true);
 
 
     // ==========================================
