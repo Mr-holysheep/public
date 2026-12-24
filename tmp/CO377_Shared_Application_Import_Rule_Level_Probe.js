@@ -1,4 +1,4 @@
-// Run in the DevTools Main World Console with Content CO377 and MAIN MA23.
+// Run in the DevTools Main World Console with Content CO378 and MAIN MA24.
 (async () => {
     let waitUntil = async (callback, timeout = 3000, interval = 35) => {
         timeout = Math.min(Math.max(timeout, 0), 3000);
@@ -50,7 +50,7 @@
         test: "CO377 Shared Application Import Rule-level Output Isolation",
         build: { main: null, content: null },
         expectedBuild: {
-            main: "LDM-MAIN-20261223-MA23",
+            main: "LDM-MAIN-20261224-MA24",
             content: "LDM-CONTENT-20261224-CO378"
         },
         stage: "build-handshake",
@@ -384,7 +384,7 @@
                 "Actual Content: " + report.build.content + "\n" +
                 "Expected MAIN: " + report.expectedBuild.main + "\n" +
                 "Actual MAIN: " + report.build.main + "\n" +
-                "Load Content CO377 and MAIN MA23, refresh the page, then run the probe again."
+                "Load Content CO378 and MAIN MA24, refresh the page, then run the probe again."
             );
             return finish();
         }
@@ -456,6 +456,10 @@
         report.checks = {
             buildIdsMatch: report.checks.buildIdsMatch === true,
             fixtureHasTwoImportRules: sourceSheetRuleCount === 2,
+            importMediaGetterWrapped:
+                typeof Object.getOwnPropertyDescriptor(CSSImportRule.prototype, "media")?.get === "function" &&
+                Object.getOwnPropertyDescriptor(CSSImportRule.prototype, "media").get
+                    .toString().includes("mediaListOwnerByObject"),
             sourceImportIdentitiesCaptured: firstImport === sourceRuleIdentityBefore &&
                 firstImport === sourceSheet.cssRules[firstImportRuleIndex] &&
                 secondImport === sourceSheet.cssRules[secondImportRuleIndex],
