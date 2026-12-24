@@ -310,7 +310,7 @@
         report.stage = "fixture-support";
         let styleText =
             '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/3af335fb52cc4baf3bd73bc852af795d8e5fab68/tmp/CO377_Shared_Application_Import_Fixture.css") screen;\n' +
-            '@import url("https://raw.githubusercontent.com/Mr-holysheep/LazyDarkMode/2e9b2d75b27bafe3a8b430d3627b8bf27945a88c/tmp/CO377_Shared_Application_Import_Fixture.css") print;';
+            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/3af335fb52cc4baf3bd73bc852af795d8e5fab68/tmp/CO377_Shared_Application_Import_Fixture.css") print;';
         styleElement.id = "ldm-co377-shared-application-" + suffix;
         styleElement.textContent = styleText;
         targetElement.className = targetSelector.slice(1);
