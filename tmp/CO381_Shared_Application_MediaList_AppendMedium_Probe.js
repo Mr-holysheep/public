@@ -209,7 +209,7 @@
     };
     let diagnosticSequence = 0;
     let requestContentSnapshot = async (applicationSnapshot = true) => {
-        let requestId = "CO377-APP-DIAG-" + (++diagnosticSequence) + "-" + suffix;
+        let requestId = "CO381-APP-DIAG-" + (++diagnosticSequence) + "-" + suffix;
         let response = null;
         let handler = event => {
             if(event.target !== window || typeof event.detail !== "string") return;
@@ -379,7 +379,7 @@
         if(!report.checks.buildIdsMatch) {
             report.error = "Build ID mismatch";
             alert(
-                "[LDM CO377 Shared Application] Build ID mismatch.\n" +
+                "[LDM CO381 Shared Application AppendMedium] Build ID mismatch.\n" +
                 "Expected Content: " + report.expectedBuild.content + "\n" +
                 "Actual Content: " + report.build.content + "\n" +
                 "Expected MAIN: " + report.expectedBuild.main + "\n" +
@@ -430,7 +430,7 @@
         if(initialApplicationSnapshot?.available !== true ||
             initialApplicationSnapshot.buildId !== report.expectedBuild.content ||
             !Number.isSafeInteger(initialApplicationSnapshot.applicationSnapshot?.sheetID)) {
-            throw new Error("Content Application snapshot diagnostic did not resolve the CO377 source Sheet.");
+            throw new Error("Content Application snapshot diagnostic did not resolve the CO381 source Sheet.");
         }
         sourceSheetID = initialApplicationSnapshot.applicationSnapshot.sheetID;
         initialApplicationMatches = getApplicationMatches(initialApplicationSnapshot);
