@@ -68,7 +68,7 @@
     let sourceSheet = null;
     let sourceSheetID = null;
     let dirtyBatches = [];
-    let activationEvents = [];
+    let activationEventCount = 0;
     let dirtyBatchListenerInstalled = false;
     let activationListenerInstalled = false;
     let cleanup = () => {
@@ -101,8 +101,28 @@
             typeof event.detail !== "string") return;
         try {
             let payload = JSON.parse(event.detail);
-            if(payload?.channel === "ldm-sheet-dirty-v1" &&
-                payload.type === "sheet-dirty-batch") dirtyBatches.push(payload);
+            if(payload?.channel !== "ldm-sheet-dirty-v1" ||
+                payload.type !== "sheet-dirty-batch") return;
+            let entries = [];
+            for(let entry of payload.entries || []) {
+                let mutations = (entry.ruleMutations || []).filter(mutation =>
+                    mutation.kind === "metadata" && mutation.field === "mediaText"
+                );
+                if(!mutations.length) continue;
+                entries.push({
+                    sheetID: entry.sheetID ?? null,
+                    structureChanged: entry.structureChanged,
+                    fullReplacement: entry.fullReplacement,
+                    ruleMutations: mutations.map(mutation => ({
+                        kind: mutation.kind,
+                        field: mutation.field,
+                        ruleID: mutation.ruleID ?? null,
+                        previousValue: clipText(mutation.previousValue),
+                        nextValue: clipText(mutation.nextValue)
+                    }))
+                });
+            }
+            if(entries.length) dirtyBatches.push({ batchId: payload.batchId, entries });
         } catch(error) {}
     };
     let activationListener = event => {
@@ -111,7 +131,7 @@
         try {
             let payload = JSON.parse(event.detail);
             if(payload?.channel === "ldm-sheet-activation-v1" &&
-                payload.type === "activation-changed") activationEvents.push(payload);
+                payload.type === "activation-changed") activationEventCount++;
         } catch(error) {}
     };
     let getOutputSheets = () => {
@@ -220,6 +240,62 @@
         snapshot?.applicationSnapshot?.matches || [];
     let findColorApplication = snapshot =>
         getApplicationMatches(snapshot).find(item => item.property === "color") || null;
+    let clipText = (value, maxLength = 180) =>
+        typeof value === "string" ? value.slice(0, maxLength) : null;
+    let summarizeApplications = applications => (applications || []).map(application => ({
+        applicationId: application.applicationId ?? null,
+        sourceType: application.sourceType ?? null,
+        sourceKey: clipText(application.sourceKey),
+        parentSourceKey: clipText(application.parentSourceKey),
+        importRuleID: application.importRuleID ?? null,
+        importAtPath: clipText(application.importAtPath),
+        ruleID: application.ruleID ?? null,
+        atPath: clipText(application.atPath),
+        positionKey: clipText(application.positionKey)
+    }));
+    let summarizeLifecycleEvent = event => ({
+        stage: event?.stage || null,
+        batchId: event?.batchId || null,
+        ok: typeof event?.ok === "boolean" ? event.ok : null,
+        reason: clipText(event?.reason || event?.error || event?.message)
+    });
+    let summarizeSyncDiagnostics = diagnostics => (diagnostics || []).map(item => ({
+        sheetID: item.sheetID ?? null,
+        stableAliasMappingDependencySync: item.stableAliasMappingDependencySync === true,
+        incrementalResult: item.incrementalResult ? {
+            supported: item.incrementalResult.supported === true,
+            ok: item.incrementalResult.ok === true,
+            queuedRebuild: item.incrementalResult.queuedRebuild === true,
+            error: clipText(item.incrementalResult.error)
+        } : null,
+        finalResult: item.finalResult ? {
+            ok: item.finalResult.ok === true,
+            queuedRebuild: item.finalResult.queuedRebuild === true,
+            error: clipText(item.finalResult.error)
+        } : null
+    }));
+    let summarizeSnapshot = snapshot => ({
+        available: snapshot?.available === true,
+        buildId: snapshot?.buildId || null,
+        sheetID: snapshot?.applicationSnapshot?.sheetID ?? null,
+        matches: getApplicationMatches(snapshot).map(item => ({
+            declarationId: item.declarationId ?? null,
+            property: item.property ?? null,
+            selector: clipText(item.selector),
+            applicationCount: item.applicationCount ?? item.applications?.length ?? 0,
+            applications: summarizeApplications(item.applications)
+        })),
+        events: (snapshot?.events || []).slice(-12).map(summarizeLifecycleEvent)
+    });
+    let summarizeOutput = output => output ? {
+        sheetCount: output.sheets.length,
+        firstMediaText: output.firstMediaText,
+        secondMediaText: output.secondMediaText,
+        firstCssText: clipText(output.firstCssText),
+        secondCssText: clipText(output.secondCssText),
+        targetColor: output.targetColor,
+        firstAndSecondShareSheet: output.firstSheet === output.secondSheet
+    } : null;
     let waitForMutationBatch = async batchId => {
         let deadline = Date.now() + 3000;
         while(Date.now() <= deadline) {
@@ -369,7 +445,7 @@
             property: initialColorApplication.property,
             selector: initialColorApplication.selector,
             applicationCount: initialColorApplication.applicationCount,
-            applications
+            applications: summarizeApplications(applications)
         };
         report.checks = {
             buildIdsMatch: report.checks.buildIdsMatch === true,
@@ -404,7 +480,7 @@
         }
 
         report.stage = "application-media-mutation";
-        activationStart = activationEvents.length;
+        activationStart = activationEventCount;
         let dirtyBatchStartIndex = dirtyBatches.length;
         firstMediaList.mediaText = expectedFirstMediaText;
         let mediaBatch = await waitUntil(() => {
@@ -449,20 +525,34 @@
         }, 3000, 200);
         report.stage2 = {
             batchId: mediaBatch.payload.batchId,
-            mutation: mediaBatch.mutation,
-            dirtyBatchEntry: mutationEntry,
-            lifecycleEvents: stage2Batch.events,
-            failed: stage2Batch.failed,
-            completed: stage2Batch.completed,
+            mutation: {
+                kind: mediaBatch.mutation.kind,
+                field: mediaBatch.mutation.field,
+                ruleID: mediaBatch.mutation.ruleID ?? null,
+                previousValue: clipText(mediaBatch.mutation.previousValue),
+                nextValue: clipText(mediaBatch.mutation.nextValue)
+            },
+            dirtyBatchEntry: {
+                sheetID: mutationEntry.sheetID,
+                structureChanged: mutationEntry.structureChanged,
+                fullReplacement: mutationEntry.fullReplacement,
+                ruleMutations: mutationEntry.ruleMutations
+            },
+            lifecycleEvents: stage2Batch.events.map(summarizeLifecycleEvent),
+            failed: stage2Batch.failed ? summarizeLifecycleEvent(stage2Batch.failed) : null,
+            completed: stage2Batch.completed ? {
+                ok: stage2Batch.completed.ok === true
+            } : null,
             finalApplicationCount: finalColorApplication?.applicationCount ?? null,
-            finalApplications,
+            finalApplications: summarizeApplications(finalApplications),
             output: finalOutput ? {
                 firstMediaText: finalOutput.firstMediaText,
                 secondMediaText: finalOutput.secondMediaText
             } : null,
-            activationEventCountDelta: activationEvents.length - activationStart,
-            documentOutputSyncDiagnostics:
-                stage2Batch.completed?.documentOutputSyncDiagnostics || []
+            activationEventCountDelta: activationEventCount - activationStart,
+            documentOutputSyncDiagnostics: summarizeSyncDiagnostics(
+                stage2Batch.completed?.documentOutputSyncDiagnostics
+            )
         };
         let finalApplicationById = new Map(finalApplications.map(application => [
             application.applicationId,
@@ -532,7 +622,7 @@
                 finalOutput.secondCssText === initialOutput.secondCssText,
             computedColorPreserved:
                 !!finalOutput && finalOutput.targetColor === initialOutput.targetColor,
-            noActivationFallback: activationEvents.length === activationStart,
+            noActivationFallback: activationEventCount === activationStart,
             stableAliasMappingDependencySync:
                 syncDiagnostic?.stableAliasMappingDependencySync === true,
             documentRuleLevelSyncSupported:
@@ -559,12 +649,12 @@
             sourceSheetRuleCount,
             firstImportMediaText: firstMediaList?.mediaText?.trim() || null,
             secondImportMediaText: secondImport?.media?.mediaText?.trim() || null,
-            output: getOutputSnapshot(),
-            initialApplicationSnapshot,
-            finalApplicationSnapshot,
+            output: summarizeOutput(getOutputSnapshot()),
+            initialApplicationSnapshot: summarizeSnapshot(initialApplicationSnapshot),
+            finalApplicationSnapshot: summarizeSnapshot(finalApplicationSnapshot),
             dirtyBatchCount: dirtyBatches.length,
-            activationEventCount: activationEvents.length,
-            lifecycleEvents: stage2Batch?.events || []
+            activationEventCount,
+            lifecycleEvents: (stage2Batch?.events || []).map(summarizeLifecycleEvent)
         };
     }
     state.report = report;
