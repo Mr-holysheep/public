@@ -65,6 +65,7 @@
     let sourceRuleCssRules = [];
     let sourceRuleAccessError = null;
     let sourceColorBefore = null;
+    let batchResult = null;
     let firstImport = null;
     let secondImport = null;
     let firstOutput = null;
@@ -89,10 +90,10 @@
     let finish = () => {
         report.finishedAt = Date.now();
         cleanup();
-        console.log("[LDM CO380 SHARED APPLICATION ALIAS]", report);
+        console.log("[LDM CO380 SHARED APPLICATION SOURCE DECLARATION]", report);
         console.log(report.pass
-            ? "[LDM CO380 SHARED APPLICATION ALIAS] ALL PASS"
-            : "[LDM CO380 SHARED APPLICATION ALIAS] HAS FAILURES");
+            ? "[LDM CO380 SHARED APPLICATION SOURCE DECLARATION] ALL PASS"
+            : "[LDM CO380 SHARED APPLICATION SOURCE DECLARATION] HAS FAILURES");
         return report;
     };
     let dirtyBatchListener = event => {
@@ -467,7 +468,7 @@
             item.sheetID === sourceSheetID && item.ruleMutations.length
         ), 3000);
         if(!dirtyBatch) throw new Error("The source declaration mutation did not produce a MAIN Dirty Batch for the fixture Sheet.");
-        let batchResult = await waitForBatch(dirtyBatch.batchId);
+        batchResult = await waitForBatch(dirtyBatch.batchId);
         if(!batchResult) throw new Error("Content did not complete the shared Application source declaration mutation batch.");
         let finalSnapshot = batchResult.snapshot;
         let finalColorApplication = findColorApplication(finalSnapshot);
@@ -604,30 +605,37 @@
             message: String(error?.message || error),
             stack: typeof error?.stack === "string" ? error.stack.slice(0, 2200) : null
         };
-        report.failureSnapshot = {
-            sourceSheetID,
-            sourceRuleCount: sourceSheet?.cssRules?.length ?? null,
-            sourceColorValue: sourceRule?.style?.getPropertyValue("color")?.trim() || null,
-            sourceRuleCssText: sourceRule ? clip(sourceRule.cssText) : null,
-            sourceRuleAccessError,
-            importedSheetHref: importedSheet?.href || null,
-            importedSheetAccessible: !!importedSheet,
-            output: getOutputSnapshot() ? {
-                firstMediaText: getOutputSnapshot().firstMediaText,
-                secondMediaText: getOutputSnapshot().secondMediaText,
-                computedColor: getOutputSnapshot().targetColor
-            } : null,
-            dirtyBatchCount: dirtyBatches.length,
-            activationEventCount,
-            aliasRefresh: batchResult?.completed?.aliasRefresh ? {
-                ok: batchResult.completed.aliasRefresh.ok === true,
-                handledSheetIDs: batchResult.completed.aliasRefresh.handledSheetIDs || [],
-                rebuiltSheetIDs: batchResult.completed.aliasRefresh.rebuiltSheetIDs || [],
-                failedSheetIDs: batchResult.completed.aliasRefresh.failedSheetIDs || [],
-                syncDiagnostics: summarizeAliasSync(batchResult.completed.aliasRefresh.syncDiagnostics),
-                failures: (batchResult.completed.aliasRefresh.failures || []).slice(0, 4)
-            } : null
-        };
+        try {
+            let output = getOutputSnapshot();
+            report.failureSnapshot = {
+                sourceSheetID,
+                sourceRuleCount: sourceSheet?.cssRules?.length ?? null,
+                sourceColorValue: sourceRule?.style?.getPropertyValue("color")?.trim() || null,
+                sourceRuleCssText: sourceRule ? clip(sourceRule.cssText) : null,
+                sourceRuleAccessError,
+                importedSheetHref: importedSheet?.href || null,
+                importedSheetAccessible: !!importedSheet,
+                output: output ? {
+                    firstMediaText: output.firstMediaText,
+                    secondMediaText: output.secondMediaText,
+                    computedColor: output.targetColor
+                } : null,
+                dirtyBatchCount: dirtyBatches.length,
+                activationEventCount,
+                batchCompleted: batchResult?.completed?.ok === true,
+                batchFailed: !!batchResult?.failed,
+                aliasRefresh: batchResult?.completed?.aliasRefresh ? {
+                    ok: batchResult.completed.aliasRefresh.ok === true,
+                    handledSheetIDs: batchResult.completed.aliasRefresh.handledSheetIDs || [],
+                    rebuiltSheetIDs: batchResult.completed.aliasRefresh.rebuiltSheetIDs || [],
+                    failedSheetIDs: batchResult.completed.aliasRefresh.failedSheetIDs || [],
+                    syncDiagnostics: summarizeAliasSync(batchResult.completed.aliasRefresh.syncDiagnostics),
+                    failures: (batchResult.completed.aliasRefresh.failures || []).slice(0, 4)
+                } : null
+            };
+        } catch(snapshotError) {
+            report.failureSnapshotError = String(snapshotError);
+        }
     }
     globalThis.__LDM_CO380_SHARED_APPLICATION_SOURCE_DECLARATION_PROBE__.report = report;
     return finish();
