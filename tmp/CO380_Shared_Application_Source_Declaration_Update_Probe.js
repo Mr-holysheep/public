@@ -340,7 +340,7 @@
         if(!report.checks.buildIdsMatch) {
             report.error = "Build ID mismatch";
             alert(
-                "[LDM CO380 Shared Application Alias] Build ID mismatch.\n" +
+                "[LDM CO380 Shared Application Source Declaration] Build ID mismatch.\n" +
                 "Expected Content: " + report.expectedBuild.content + "\n" +
                 "Actual Content: " + report.build.content + "\n" +
                 "Expected MAIN: " + report.expectedBuild.main + "\n" +
@@ -356,7 +356,7 @@
             '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/c438955029bb7324dfc695b8c05a8d9d93212961/tmp/CO380_Shared_Application_Source_Declaration_Update_Fixture.css") screen;\n' +
             '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/c438955029bb7324dfc695b8c05a8d9d93212961/tmp/CO380_Shared_Application_Source_Declaration_Update_Fixture.css") print;';
         targetElement.className = targetSelector.slice(1);
-        targetElement.textContent = "CO379 Shared Application Alias target";
+        targetElement.textContent = "CO380 Shared Application Source Declaration target";
         targetElement.style.cssText = "display:block; position:fixed; left:-10000px; top:0;";
         window.addEventListener("ldm-sheet-dirty-v1-event", dirtyBatchListener);
         window.addEventListener("ldm-sheet-activation-v1-event", activationListener);
@@ -405,7 +405,7 @@
         };
         report.checks = {
             ...report.checks,
-            fixtureHasTwoImportRulesAndRootStyle: sourceSheet.cssRules.length === 3,
+            fixtureHasTwoImportRules: sourceSheet.cssRules.length === 2,
             oneSharedDeclarationFound: initialColorApplication.applicationCount === 2,
             applicationIdsAreNonNullAndUnique:
                 applications.length === 2 &&
@@ -466,9 +466,9 @@
         let dirtyBatch = await waitUntil(() => dirtyBatches.slice(dirtyBatchStart).find(item =>
             item.sheetID === sourceSheetID && item.ruleMutations.length
         ), 3000);
-        if(!dirtyBatch) throw new Error("The root custom-property mutation did not produce a MAIN Dirty Batch for the fixture Sheet.");
+        if(!dirtyBatch) throw new Error("The source declaration mutation did not produce a MAIN Dirty Batch for the fixture Sheet.");
         let batchResult = await waitForBatch(dirtyBatch.batchId);
-        if(!batchResult) throw new Error("Content did not complete the shared Application alias mutation batch.");
+        if(!batchResult) throw new Error("Content did not complete the shared Application source declaration mutation batch.");
         let finalSnapshot = batchResult.snapshot;
         let finalColorApplication = findColorApplication(finalSnapshot);
         let finalApplications = finalColorApplication?.applications || [];
