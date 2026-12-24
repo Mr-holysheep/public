@@ -51,7 +51,7 @@
         build: { main: null, content: null },
         expectedBuild: {
             main: "LDM-MAIN-20261223-MA23",
-            content: "LDM-CONTENT-20261224-CO377"
+            content: "LDM-CONTENT-20261224-CO378"
         },
         stage: "build-handshake",
         pass: false,
@@ -242,15 +242,21 @@
         getApplicationMatches(snapshot).find(item => item.property === "color") || null;
     let clipText = (value, maxLength = 180) =>
         typeof value === "string" ? value.slice(0, maxLength) : null;
+    let summarizePath = path => Array.isArray(path)
+        ? path.slice(0, 12).map(value => clipText(String(value), 160))
+        : null;
     let summarizeApplications = applications => (applications || []).map(application => ({
         applicationId: application.applicationId ?? null,
         sourceType: application.sourceType ?? null,
         sourceKey: clipText(application.sourceKey),
         parentSourceKey: clipText(application.parentSourceKey),
         importRuleID: application.importRuleID ?? null,
-        importAtPath: clipText(application.importAtPath),
+        importRuleIndex: application.importRuleIndex ?? null,
+        importRulePath: summarizePath(application.importRulePath),
+        importOrder: application.importOrder ?? null,
+        importAtPath: summarizePath(application.importAtPath),
         ruleID: application.ruleID ?? null,
-        atPath: clipText(application.atPath),
+        atPath: summarizePath(application.atPath),
         positionKey: clipText(application.positionKey)
     }));
     let summarizeLifecycleEvent = event => ({
@@ -464,14 +470,32 @@
             applicationsHaveDistinctImportSources:
                 applications.length === 2 &&
                 new Set(applications.map(application => application.sourceKey)).size === 2 &&
-                new Set(applications.map(application => application.importRuleID)).size === 2,
+                applications.every(application => Number.isSafeInteger(application.importRuleIndex)) &&
+                new Set(applications.map(application => application.importRuleIndex)).size === 2 &&
+                applications.every(application => Array.isArray(application.importRulePath)),
             bothApplicationsAreParserImports:
                 applications.length === 2 &&
                 applications.every(application => application.sourceType === "parser-import"),
             applicationMediaPathsAreIsolated:
                 applications.length === 2 &&
-                applications.some(application => application.atPath.includes("@media screen")) &&
-                applications.some(application => application.atPath.includes("@media print")),
+                applications.some(application =>
+                    application.atPath.includes("@media screen") &&
+                    application.importAtPath.includes("@media screen")
+                ) &&
+                applications.some(application =>
+                    application.atPath.includes("@media print") &&
+                    application.importAtPath.includes("@media print")
+                ),
+            applicationsMatchImportRuleLocations:
+                applications.length === 2 &&
+                applications.some(application =>
+                    application.importRuleIndex === firstImportRuleIndex &&
+                    application.atPath.includes("@media screen")
+                ) &&
+                applications.some(application =>
+                    application.importRuleIndex === secondImportRuleIndex &&
+                    application.atPath.includes("@media print")
+                ),
             initialOutputSheetIdentityShared:
                 initialOutput.firstSheet === initialOutput.secondSheet
         };
