@@ -240,7 +240,9 @@
         ok: typeof event?.ok === "boolean" ? event.ok : null,
         reason: clip(event?.reason || event?.error || event?.message)
     });
-    let summarizeSync = diagnostics => (diagnostics || []).map(item => ({
+    let summarizeSync = diagnostics => (diagnostics || [])
+        .filter(item => item && typeof item === "object")
+        .map(item => ({
         sheetID: item.sheetID ?? null,
         stableAliasMappingDependencySync: item.stableAliasMappingDependencySync === true,
         incrementalResult: item.incrementalResult ? {
@@ -259,6 +261,25 @@
             error: clip(item.finalResult.error)
         } : null
     }));
+    let summarizeAliasSync = diagnostics => (diagnostics || [])
+        .filter(item => item && typeof item === "object")
+        .map(item => ({
+            sheetID: item.sheetID ?? null,
+            directTargetCount: item.directTargetCount ?? null,
+            modified: item.modified ?? null,
+            added: item.added ?? null,
+            removed: item.removed ?? null,
+            sheetRebuiltAfterUnsupportedSync: item.sheetRebuiltAfterUnsupportedSync === true,
+            result: item.result ? {
+                ok: item.result.ok === true,
+                supported: item.result.supported === true,
+                reason: clip(item.result.reason),
+                targetCount: item.result.targetCount ?? null,
+                updatedRuleCount: item.result.updatedRuleCount ?? null,
+                insertedRuleCount: item.result.insertedRuleCount ?? null,
+                removedRuleCount: item.result.removedRuleCount ?? null
+            } : null
+        }));
     let waitForBatch = async batchId => {
         let deadline = Date.now() + 3000;
         while(Date.now() <= deadline) {
@@ -432,8 +453,12 @@
                 ? output
                 : null;
         }, 3000, 200);
-        let syncDiagnostic = batchResult.completed?.documentOutputSyncDiagnostics?.find(item =>
-            item.sheetID === sourceSheetID
+        let aliasRefresh = batchResult.completed?.aliasRefresh || null;
+        let aliasSyncDiagnostic = aliasRefresh?.syncDiagnostics?.find(item =>
+            item && item.sheetID === sourceSheetID
+        ) || null;
+        let directSyncDiagnostic = batchResult.completed?.documentOutputSyncDiagnostics?.find(item =>
+            item && item.sheetID === sourceSheetID
         ) || null;
         let finalById = new Map(finalApplications.map(application => [
             application.applicationId,
@@ -463,7 +488,20 @@
                 outputSheetCount: finalOutput.sheets.length
             } : null,
             activationEventCountDelta: activationEventCount - activationStart,
-            documentOutputSyncDiagnostics: summarizeSync([syncDiagnostic])
+            aliasRefresh: aliasRefresh ? {
+                ok: aliasRefresh.ok === true,
+                skipped: aliasRefresh.skipped === true,
+                handledSheetIDs: aliasRefresh.handledSheetIDs || [],
+                rebuiltSheetIDs: aliasRefresh.rebuiltSheetIDs || [],
+                failedSheetIDs: aliasRefresh.failedSheetIDs || [],
+                targetCount: aliasRefresh.targetCount ?? null,
+                updatedRuleCount: aliasRefresh.updatedRuleCount ?? null,
+                failures: (aliasRefresh.failures || []).slice(0, 4)
+            } : null,
+            aliasSyncDiagnostics: summarizeAliasSync(aliasRefresh?.syncDiagnostics),
+            documentOutputSyncDiagnostics: summarizeSync(
+                directSyncDiagnostic ? [directSyncDiagnostic] : []
+            )
         };
         report.checks = {
             ...report.checks,
@@ -507,18 +545,19 @@
                 finalOutput.firstSheet === initialOutput.firstSheet &&
                 finalOutput.secondSheet === initialOutput.secondSheet,
             sharedApplicationOutputOccurrencesUpdated:
-                syncDiagnostic?.incrementalResult?.updatedRuleCount >= 2,
+                aliasSyncDiagnostic?.result?.updatedRuleCount >= 2 &&
+                aliasSyncDiagnostic?.result?.targetCount >= 2,
             computedColorChanged:
                 !!finalOutput && finalOutput.targetColor !== initialOutput.targetColor,
             noActivationFallback: activationEventCount === activationStart,
-            stableAliasMappingDependencySync:
-                syncDiagnostic?.stableAliasMappingDependencySync === true,
-            documentRuleLevelSyncSupported:
-                syncDiagnostic?.incrementalResult?.supported === true &&
-                syncDiagnostic?.incrementalResult?.ok === true &&
-                syncDiagnostic?.incrementalResult?.queuedRebuild === false &&
-                syncDiagnostic?.finalResult?.ok === true &&
-                syncDiagnostic?.finalResult?.queuedRebuild === false
+            aliasRefreshCompletedWithoutRebuild:
+                aliasRefresh?.ok === true &&
+                aliasRefresh.rebuiltSheetIDs?.length === 0 &&
+                aliasRefresh.failedSheetIDs?.length === 0 &&
+                aliasRefresh.failures?.length === 0 &&
+                aliasSyncDiagnostic?.result?.supported === true &&
+                aliasSyncDiagnostic?.result?.ok === true &&
+                aliasSyncDiagnostic?.sheetRebuiltAfterUnsupportedSync !== true
         };
         if(!Object.values(report.checks).every(value => value === true)) {
             throw new Error("Shared Application alias Output Update checks did not all pass.");
@@ -543,7 +582,15 @@
                 computedColor: getOutputSnapshot().targetColor
             } : null,
             dirtyBatchCount: dirtyBatches.length,
-            activationEventCount
+            activationEventCount,
+            aliasRefresh: batchResult?.completed?.aliasRefresh ? {
+                ok: batchResult.completed.aliasRefresh.ok === true,
+                handledSheetIDs: batchResult.completed.aliasRefresh.handledSheetIDs || [],
+                rebuiltSheetIDs: batchResult.completed.aliasRefresh.rebuiltSheetIDs || [],
+                failedSheetIDs: batchResult.completed.aliasRefresh.failedSheetIDs || [],
+                syncDiagnostics: summarizeAliasSync(batchResult.completed.aliasRefresh.syncDiagnostics),
+                failures: (batchResult.completed.aliasRefresh.failures || []).slice(0, 4)
+            } : null
         };
     }
     globalThis.__LDM_CO379_SHARED_APPLICATION_ALIAS_PROBE__.report = report;
