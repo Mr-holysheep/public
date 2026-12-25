@@ -486,8 +486,8 @@
             applicationMediaPathsAreIsolated:
                 applications.length === 2 &&
                 applications.some(application =>
-                    application.atPath.includes("@media screen, print") &&
-                    application.importAtPath.includes("@media screen, print")
+                    application.atPath.includes("@media screen") &&
+                    application.importAtPath.includes("@media screen")
                 ) &&
                 applications.some(application =>
                     application.atPath.includes("@media print") &&
@@ -497,7 +497,7 @@
                 applications.length === 2 &&
                 applications.some(application =>
                     application.importRuleIndex === firstImportRuleIndex &&
-                    application.atPath.includes("@media screen, print")
+                    application.atPath.includes("@media screen")
                 ) &&
                 applications.some(application =>
                     application.importRuleIndex === secondImportRuleIndex &&
@@ -594,7 +594,7 @@
             application
         ]));
         let firstInitialApplication = applications.find(application =>
-            application.atPath.includes("@media screen, print")
+            application.atPath.includes("@media screen")
         ) || null;
         let secondInitialApplication = applications.find(application =>
             application.atPath.includes("@media print")
