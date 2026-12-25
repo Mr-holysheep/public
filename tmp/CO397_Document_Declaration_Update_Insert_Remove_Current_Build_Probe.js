@@ -50,10 +50,10 @@
     let actualContentBuildId = contentBuildResponse?.buildId || "(no response)";
     if(!handshakeReady ||
         actualMainBuildId !== "LDM-MAIN-20261224-MA24" ||
-        actualContentBuildId !== "LDM-CONTENT-20261222-CO397") {
+        actualContentBuildId !== "LDM-CONTENT-20261225-CO394") {
         alert(
             "[LDM CO397 Document Output Rule-level] Build ID mismatch.\n" +
-            "Expected Content: LDM-CONTENT-20261222-CO397\n" +
+            "Expected Content: LDM-CONTENT-20261225-CO394\n" +
             "Actual Content: " + actualContentBuildId + "\n" +
             "Expected MAIN: LDM-MAIN-20261224-MA24\n" +
             "Actual MAIN: " + actualMainBuildId + "\n" +
