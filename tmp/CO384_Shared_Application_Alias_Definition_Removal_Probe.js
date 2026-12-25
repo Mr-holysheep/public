@@ -534,10 +534,22 @@
                     application.applicationId === secondApplication.applicationId &&
                     application.atPath.includes("@media print")
                 ),
-            bothSharedApplicationOutputsRemoved:
-                !!finalOutput && finalOutput.targetRuleCount === 0 &&
-                aliasSyncDiagnostic?.result?.removedRuleCount >= 2 &&
-                aliasSyncDiagnostic?.result?.targetCount >= 2,
+            bothSharedApplicationUseOutputsPreserved:
+                !!finalOutput && finalOutput.targetRuleCount === 2 &&
+                finalOutput.firstMediaText === "screen" &&
+                finalOutput.secondMediaText === "print" &&
+                finalOutput.firstRule === initialOutput.firstRule &&
+                finalOutput.secondRule === initialOutput.secondRule &&
+                finalOutput.firstCssText === initialOutput.firstCssText &&
+                finalOutput.secondCssText === initialOutput.secondCssText &&
+                finalOutput.firstColorValue === initialOutput.firstColorValue &&
+                finalOutput.secondColorValue === initialOutput.secondColorValue,
+            aliasDefinitionOutputRemoved:
+                aliasSyncDiagnostic?.removed === 1 &&
+                aliasSyncDiagnostic?.directTargetCount === 3 &&
+                aliasSyncDiagnostic?.modified === 2 &&
+                aliasRefresh?.updatedRuleCount === 2 &&
+                aliasRefresh?.targetCount === 3,
             outputSheetIdentityPreserved:
                 !!finalOutput &&
                 finalOutput.sheets.includes(initialOutput.firstSheet),
