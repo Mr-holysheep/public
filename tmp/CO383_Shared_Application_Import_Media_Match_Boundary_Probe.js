@@ -382,7 +382,7 @@
         if(!report.checks.buildIdsMatch) {
             report.error = "Build ID mismatch";
             alert(
-                "[LDM CO383 Shared Application DeleteMedium] Build ID mismatch.\n" +
+                "[LDM CO383 Shared Application Media Match Boundary] Build ID mismatch.\n" +
                 "Expected Content: " + report.expectedBuild.content + "\n" +
                 "Actual Content: " + report.build.content + "\n" +
                 "Expected MAIN: " + report.expectedBuild.main + "\n" +
@@ -394,7 +394,7 @@
 
         report.stage = "fixture-support";
         let styleText =
-            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/3af335fb52cc4baf3bd73bc852af795d8e5fab68/tmp/CO377_Shared_Application_Import_Fixture.css") screen, print;\n' +
+            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/3af335fb52cc4baf3bd73bc852af795d8e5fab68/tmp/CO377_Shared_Application_Import_Fixture.css") screen;\n' +
             '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/3af335fb52cc4baf3bd73bc852af795d8e5fab68/tmp/CO377_Shared_Application_Import_Fixture.css") print;';
         styleElement.id = "ldm-co377-shared-application-" + suffix;
         styleElement.textContent = styleText;
