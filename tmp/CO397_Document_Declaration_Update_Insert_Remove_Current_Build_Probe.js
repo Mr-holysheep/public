@@ -370,6 +370,7 @@
 
     report.pass = Object.keys(report.checks).length > 0 &&
         Object.values(report.checks).every(Boolean);
+    cleanup();
     console.log("[LDM CO397 DOCUMENT OUTPUT RULE-LEVEL]", report);
     console.log(report.pass
         ? "[LDM CO397 DOCUMENT OUTPUT RULE-LEVEL] ALL PASS"
