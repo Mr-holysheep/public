@@ -350,9 +350,9 @@
         styleElement.textContent =
             '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/c8393c83019d764bfc37f89712675c3aeebbcf4b/tmp/CO384_Shared_Application_Alias_Definition_Removal_Fixture.css") screen;\n' +
             '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/c8393c83019d764bfc37f89712675c3aeebbcf4b/tmp/CO384_Shared_Application_Alias_Definition_Removal_Fixture.css") print;\n' +
-            ':root { --ldm-co379-shared-application-color: rgb(36, 74, 112); }';
+            ':root { --ldm-co384-shared-application-color: rgb(36, 74, 112); }';
         targetElement.className = targetSelector.slice(1);
-        targetElement.textContent = "CO379 Shared Application Alias target";
+        targetElement.textContent = "CO384 Shared Application Alias target";
         targetElement.style.cssText = "display:block; position:fixed; left:-10000px; top:0;";
         window.addEventListener("ldm-sheet-dirty-v1-event", dirtyBatchListener);
         window.addEventListener("ldm-sheet-activation-v1-event", activationListener);
