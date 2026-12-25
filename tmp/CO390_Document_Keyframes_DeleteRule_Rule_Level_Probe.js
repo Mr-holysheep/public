@@ -1,4 +1,4 @@
-// Run in the DevTools Main World Console with Content CO390 and MAIN MA24.
+// Run in the DevTools Main World Console with Content CO395 and MAIN MA24.
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
         timeout = Math.min(Math.max(timeout, 0), 3000);
@@ -51,7 +51,7 @@
         build: { main: null, content: null },
         expectedBuild: {
             main: "LDM-MAIN-20261224-MA24",
-            content: "LDM-CONTENT-20261225-CO390"
+            content: "LDM-CONTENT-20261225-CO395"
         },
         stage: "build-handshake",
         pass: false,
