@@ -90,10 +90,10 @@
     let finish = () => {
         report.finishedAt = Date.now();
         cleanup();
-        console.log("[LDM CO381 SHARED APPLICATION APPEND MEDIUM]", report);
+        console.log("[LDM CO382 SHARED APPLICATION DELETE MEDIUM]", report);
         console.log(report.pass
-            ? "[LDM CO381 SHARED APPLICATION APPEND MEDIUM] ALL PASS"
-            : "[LDM CO381 SHARED APPLICATION APPEND MEDIUM] HAS FAILURES");
+            ? "[LDM CO382 SHARED APPLICATION DELETE MEDIUM] ALL PASS"
+            : "[LDM CO382 SHARED APPLICATION DELETE MEDIUM] HAS FAILURES");
         return report;
     };
     let dirtyBatchListener = event => {
@@ -431,7 +431,7 @@
         if(initialApplicationSnapshot?.available !== true ||
             initialApplicationSnapshot.buildId !== report.expectedBuild.content ||
             !Number.isSafeInteger(initialApplicationSnapshot.applicationSnapshot?.sheetID)) {
-            throw new Error("Content Application snapshot diagnostic did not resolve the CO381 source Sheet.");
+            throw new Error("Content Application snapshot diagnostic did not resolve the CO382 source Sheet.");
         }
         sourceSheetID = initialApplicationSnapshot.applicationSnapshot.sheetID;
         initialApplicationMatches = getApplicationMatches(initialApplicationSnapshot);
