@@ -301,6 +301,7 @@
             container: outputKeyframesRuleBefore,
             rules: [firstOutputRuleBefore, lastOutputRuleBefore],
             sheets: [...outputSheetsBefore],
+            sheet: outputSheetBefore,
             ruleTexts: [firstCssTextBefore, lastCssTextBefore],
             colors: [firstColorBefore, lastColorBefore],
             siblingRule: siblingOutputRuleBefore,
@@ -369,10 +370,8 @@
             siblingOutputRuleCssTextPreserved:
                 finalStable.siblingCssText === initialSnapshot.siblingCssText,
             outputSheetIdentityPreserved:
-                finalStable.container.parentStyleSheet === initialSnapshot.sheets.find(sheet =>
-                    sheet === finalStable.container.parentStyleSheet
-                ) &&
-                finalStable.rules.every(rule => rule.parentStyleSheet === finalStable.container.parentStyleSheet),
+                finalStable.container.parentStyleSheet === initialSnapshot.sheet &&
+                finalStable.rules.every(rule => rule.parentStyleSheet === initialSnapshot.sheet),
             outputSheetCollectionIdentityPreserved:
                 finalStable.sheets.length === initialSnapshot.sheets.length &&
                 initialSnapshot.sheets.every((sheet, index) => finalStable.sheets[index] === sheet),
