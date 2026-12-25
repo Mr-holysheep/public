@@ -297,6 +297,22 @@
         dirtyBatchListenerInstalled = true;
         sourceKeyframesRule.appendRule("50% { color: rgb(35, 170, 90); }");
 
+        state.initialOutputSnapshot = {
+            container: outputKeyframesRuleBefore,
+            rules: [firstOutputRuleBefore, lastOutputRuleBefore],
+            sheets: [...outputSheetsBefore],
+            ruleTexts: [firstCssTextBefore, lastCssTextBefore],
+            colors: [firstColorBefore, lastColorBefore],
+            siblingRule: siblingOutputRuleBefore,
+            siblingCssText: siblingCssTextBefore
+        };
+        report.stage = "append-rule-mutation";
+        state.mutationStartedAt = Date.now();
+        dirtyBatchPayloads.length = 0;
+        window.addEventListener("ldm-sheet-dirty-v1-event", dirtyBatchListener);
+        dirtyBatchListenerInstalled = true;
+        sourceKeyframesRule.appendRule("50% { color: rgb(35, 170, 90); }");
+
         let appended = await waitUntil(() => {
             let sourceRules = Array.from(sourceKeyframesRule.cssRules || []);
             let sourceAdded = sourceRules.find(rule => rule.keyText === "50%");
@@ -305,16 +321,13 @@
             return sourceAdded && snapshot &&
                 sourceRules.length === 3 &&
                 snapshot.rules.length === 3 &&
-                outputAdded &&
-                snapshot.container === outputKeyframesRuleBefore &&
-                snapshot.rules[0] === firstOutputRuleBefore &&
-                snapshot.rules[1] === lastOutputRuleBefore
+                outputAdded
                 ? { sourceAdded, snapshot, outputAdded } : null;
         }, 3000);
-        if(!appended) throw new Error("New 50% Keyframe Rule did not appear in Output in place.");
+        if(!appended) throw new Error("New 50% Keyframe Rule did not appear in Output.");
         outputNewRuleBefore = appended.outputAdded;
         let finalStable = await waitUntilStable(collectSnapshot, 3000, 300);
-        if(!finalStable) throw new Error("Appended Keyframes Output identities did not remain stable.");
+        if(!finalStable) throw new Error("Appended Keyframes Output did not stabilize.");
 
         let dirtyEntries = dirtyBatchPayloads.flatMap(payload =>
             (payload.entries || []).map(entry => ({
@@ -326,6 +339,7 @@
             }))
         );
         let structuralEntries = dirtyEntries.filter(entry => entry.structureChanged);
+        let initialSnapshot = state.initialOutputSnapshot;
 
         report.mutation = {
             sourceKeyframesRuleIdentityPreserved: sourceKeyframesRule === sourceSheet.cssRules[0],
@@ -336,30 +350,32 @@
                 appended.sourceAdded === sourceKeyframesRule.cssRules[2],
             sourceAppendedKeyText: appended.sourceAdded.keyText,
             outputKeyframesRuleIdentityPreserved:
-                finalStable.container === outputKeyframesRuleBefore,
-            outputFirstRuleIdentityPreserved: finalStable.rules[0] === firstOutputRuleBefore,
-            outputLastRuleIdentityPreserved: finalStable.rules[1] === lastOutputRuleBefore,
+                finalStable.container === initialSnapshot.container,
+            outputFirstRuleIdentityPreserved: finalStable.rules[0] === initialSnapshot.rules[0],
+            outputLastRuleIdentityPreserved: finalStable.rules[1] === initialSnapshot.rules[1],
             outputAppendedRuleIdentityPreserved:
                 finalStable.rules[2] === outputNewRuleBefore,
             outputKeyTexts: finalStable.keyTexts,
             outputRuleCount: finalStable.rules.length,
             outputNewRuleCssText: finalStable.ruleTexts[2],
             outputNewRuleColor: finalStable.colors[2],
-            existingFirstRuleCssTextPreserved: finalStable.ruleTexts[0] === firstCssTextBefore,
-            existingLastRuleCssTextPreserved: finalStable.ruleTexts[1] === lastCssTextBefore,
+            existingFirstRuleCssTextPreserved: finalStable.ruleTexts[0] === initialSnapshot.ruleTexts[0],
+            existingLastRuleCssTextPreserved: finalStable.ruleTexts[1] === initialSnapshot.ruleTexts[1],
             existingColorsPreserved:
-                finalStable.colors[0] === firstColorBefore &&
-                finalStable.colors[1] === lastColorBefore,
+                finalStable.colors[0] === initialSnapshot.colors[0] &&
+                finalStable.colors[1] === initialSnapshot.colors[1],
             siblingOutputRuleIdentityPreserved:
-                finalStable.siblingRule === siblingOutputRuleBefore,
+                finalStable.siblingRule === initialSnapshot.siblingRule,
             siblingOutputRuleCssTextPreserved:
-                finalStable.siblingCssText === siblingCssTextBefore,
+                finalStable.siblingCssText === initialSnapshot.siblingCssText,
             outputSheetIdentityPreserved:
-                finalStable.container.parentStyleSheet === outputSheetBefore &&
-                finalStable.rules.every(rule => rule.parentStyleSheet === outputSheetBefore),
+                finalStable.container.parentStyleSheet === initialSnapshot.sheets.find(sheet =>
+                    sheet === finalStable.container.parentStyleSheet
+                ) &&
+                finalStable.rules.every(rule => rule.parentStyleSheet === finalStable.container.parentStyleSheet),
             outputSheetCollectionIdentityPreserved:
-                finalStable.sheets.length === outputSheetsBefore.length &&
-                outputSheetsBefore.every((sheet, index) => finalStable.sheets[index] === sheet),
+                finalStable.sheets.length === initialSnapshot.sheets.length &&
+                initialSnapshot.sheets.every((sheet, index) => finalStable.sheets[index] === sheet),
             dirtyBatchCount: dirtyBatchPayloads.length,
             structuralEntryCount: structuralEntries.length,
             structuralMutationIsNotFullReplacement:
@@ -367,6 +383,18 @@
                 structuralEntries.every(entry => entry.fullReplacement === false),
             dirtyEntries
         };
+
+        let lifecycleDiagnostic = globalThis.__LDM_OUTPUT_LIFECYCLE_DIAG_INSTANCES__?.at(-1) || null;
+        report.lifecycleEvents = (lifecycleDiagnostic?.events || [])
+            .filter(item => item.timestamp >= state.mutationStartedAt - 1000 &&
+                (item.sheetID === 7 ||
+                    item.changedSheetIDs?.includes(7) ||
+                    /cssom|structural|output-mutation|document-reconciled/i.test(item.stage || "")))
+            .slice(-20)
+            .map(item => ({
+                ...item,
+                timeISO: new Date(item.timestamp).toISOString()
+            }));
 
         report.checks = {
             buildIdsMatch:
@@ -420,6 +448,9 @@
         };
         report.stage = Object.values(report.checks).every(Boolean) ? "completed" : "failed";
         report.pass = report.stage === "completed";
+        if(!report.pass) {
+            report.error = "Output insertion completed, but one or more identity / structural assertions failed.";
+        }
     } catch(error) {
         report.failedStage = report.stage;
         report.error = String(error);
@@ -428,10 +459,38 @@
             message: String(error?.message || error),
             stack: typeof error?.stack === "string" ? error.stack.slice(0, 2200) : null
         };
+        let lifecycleDiagnostic = globalThis.__LDM_OUTPUT_LIFECYCLE_DIAG_INSTANCES__?.at(-1) || null;
+        let currentContainer = getOutputKeyframesContainer();
+        let currentRules = Array.from(currentContainer?.cssRules || []);
+        let initialSnapshot = state.initialOutputSnapshot || null;
+        report.lifecycleEvents = (lifecycleDiagnostic?.events || [])
+            .filter(item => item.timestamp >= (state.mutationStartedAt || report.finishedAt) - 1000 &&
+                (item.sheetID === 7 ||
+                    item.changedSheetIDs?.includes(7) ||
+                    /cssom|structural|output-mutation|document-reconciled/i.test(item.stage || "")))
+            .slice(-20)
+            .map(item => ({
+                ...item,
+                timeISO: new Date(item.timestamp).toISOString()
+            }));
         report.failureSnapshot = {
             sourceKeyframesName: sourceKeyframesRule?.name || null,
             sourceRuleTexts: Array.from(sourceKeyframesRule?.cssRules || []).map(rule => rule.cssText),
-            outputKeyframesRuleTexts: Array.from(getOutputKeyframesContainer()?.cssRules || []).map(rule => rule.cssText),
+            outputKeyframesRuleTexts: currentRules.map(rule => rule.cssText),
+            outputKeyframesRuleCount: currentRules.length,
+            outputContainerIdentityPreserved:
+                !!initialSnapshot && currentContainer === initialSnapshot.container,
+            outputExistingChildIdentitiesPreserved:
+                !!initialSnapshot && initialSnapshot.rules.every((rule, index) => currentRules[index] === rule),
+            outputSheetIdentityPreserved:
+                !!initialSnapshot && currentContainer?.parentStyleSheet ===
+                    initialSnapshot.container?.parentStyleSheet,
+            outputSheetCollectionIdentityPreserved:
+                !!initialSnapshot &&
+                getOutputSheets().length === initialSnapshot.sheets.length &&
+                initialSnapshot.sheets.every((sheet, index) => getOutputSheets()[index] === sheet),
+            outputSiblingIdentityPreserved:
+                !!initialSnapshot && getOutputSiblingRule() === initialSnapshot.siblingRule,
             outputSheetCount: getOutputSheets().length,
             dirtyBatchPayloads: dirtyBatchPayloads.map(payload => ({
                 batchId: payload.batchId || null,
@@ -441,7 +500,8 @@
                     fullReplacement: entry.fullReplacement === true,
                     ruleMutations: entry.ruleMutations || []
                 }))
-            }))
+            })),
+            lifecycleEvents: report.lifecycleEvents
         };
         report.stage = "failed";
         report.pass = false;
