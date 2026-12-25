@@ -69,6 +69,10 @@
     let diagnosticSequence = 0;
     let listenersInstalled = false;
     let batchResult = null;
+    let initialFirstRule = null;
+    let initialSecondRule = null;
+    let initialRootRule = null;
+    let initialRootSheet = null;
     let clip = value => typeof value === "string" ? value.slice(0, 180) : null;
     let cleanup = () => {
         if(listenersInstalled) {
@@ -384,13 +388,6 @@
         secondImport = sourceSheet.cssRules[1];
         variableRule = sourceSheet.cssRules[2];
         report.stage = "initial-output";
-        let initialSnapshot = await requestContentSnapshot();
-        if(initialSnapshot?.available !== true ||
-            initialSnapshot.buildId !== report.expectedBuild.content ||
-            !Number.isSafeInteger(initialSnapshot.applicationSnapshot?.sheetID)) {
-            throw new Error("Content Application snapshot diagnostic did not resolve the fixture Source Sheet.");
-        }
-        sourceSheetID = initialSnapshot.applicationSnapshot.sheetID;
         let initialOutput = await waitUntilStable(() => {
             let snapshot = getOutputSnapshot();
             return snapshot.targetRuleCount === 2 &&
@@ -400,6 +397,13 @@
                 : null;
         }, 3000, 250);
         if(!initialOutput) throw new Error("The two shared Application use-site Output rules did not appear and stabilize.");
+        let initialSnapshot = await requestContentSnapshot();
+        if(initialSnapshot?.available !== true ||
+            initialSnapshot.buildId !== report.expectedBuild.content ||
+            !Number.isSafeInteger(initialSnapshot.applicationSnapshot?.sheetID)) {
+            throw new Error("Content Application snapshot diagnostic did not resolve the fixture Source Sheet.");
+        }
+        sourceSheetID = initialSnapshot.applicationSnapshot.sheetID;
         let initialRootOutput = await waitUntil(() => getRootOutput(), 3000);
         if(!initialRootOutput) throw new Error("The fixture root color Output rule did not appear.");
         let initialColorApplication = findColorApplication(initialSnapshot);
@@ -413,7 +417,6 @@
             sourceRuleCount: sourceSheet.cssRules.length,
             variableName,
             variableValue: variableRule.style.getPropertyValue(variableName).trim(),
-            rootRule: initialRootOutput.rule,
             declarationId: initialColorApplication.declarationId,
             applicationCount: initialColorApplication.applicationCount,
             applications: summarizeApplications(applications),
@@ -464,10 +467,10 @@
         let activationStart = activationEventCount;
         let dirtyBatchStart = dirtyBatches.length;
         let initialComputedColor = initialOutput.targetColor;
-        let initialFirstRule = initialOutput.firstRule;
-        let initialSecondRule = initialOutput.secondRule;
-        let initialRootRule = initialRootOutput.rule;
-        let initialRootSheet = initialRootOutput.sheet;
+        initialFirstRule = initialOutput.firstRule;
+        initialSecondRule = initialOutput.secondRule;
+        initialRootRule = initialRootOutput.rule;
+        initialRootSheet = initialRootOutput.sheet;
         variableRule.style.setProperty(variableName, nextVariableValue);
         let dirtyBatch = await waitUntil(() => dirtyBatches.slice(dirtyBatchStart).find(item =>
             item.sheetID === sourceSheetID && item.ruleMutations.length
@@ -623,7 +626,7 @@
             rootOutput: currentRootOutput ? {
                 aliasOutputCount: currentRootOutput.aliasOutputs.length,
                 aliasValues: currentRootOutput.aliasOutputs.slice(0, 2).map(item => clip(item.value)),
-                rootRuleIdentityPreserved: currentRootOutput.rule === report.initial?.rootRule
+                rootRuleIdentityPreserved: currentRootOutput.rule === initialRootRule
             } : null,
             dirtyBatchCount: dirtyBatches.length,
             aliasRefresh: batchResult?.completed?.aliasRefresh ? {
