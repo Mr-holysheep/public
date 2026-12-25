@@ -440,7 +440,7 @@
             throw new Error("Fixture did not produce the expected two shared Application occurrences.");
         }
 
-        report.stage = "application-alias-update-mutation";
+        report.stage = "application-alias-definition-removal-mutation";
         let activationStart = activationEventCount;
         let dirtyBatchStart = dirtyBatches.length;
         variableRule.style.removeProperty(variableName);
@@ -571,6 +571,7 @@
             sourceRuleCount: sourceSheet?.cssRules?.length ?? null,
             variableValue: variableRule?.style?.getPropertyValue(variableName)?.trim() || null,
             output: getOutputSnapshot() ? {
+                targetRuleCount: getOutputSnapshot().targetRuleCount,
                 firstMediaText: getOutputSnapshot().firstMediaText,
                 secondMediaText: getOutputSnapshot().secondMediaText,
                 computedColor: getOutputSnapshot().targetColor
