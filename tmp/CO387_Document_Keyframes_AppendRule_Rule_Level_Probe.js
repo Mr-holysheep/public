@@ -1,4 +1,4 @@
-// Run in the DevTools Main World Console with Content CO379 and MAIN MA24.
+// Run in the DevTools Main World Console with Content CO389 and MAIN MA24.
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
         timeout = Math.min(Math.max(timeout, 0), 3000);
