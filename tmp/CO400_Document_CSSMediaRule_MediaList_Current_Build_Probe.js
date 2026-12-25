@@ -248,6 +248,103 @@
         }
         return matches.length === 1 ? matches[0] : null;
     };
+    let inspectOutputIdentity = (reference, snapshot) => {
+        let sheets = getOutputSheets();
+        let allRecords = [];
+        let sheetMarker = sheet => {
+            try {
+                return sheet.cssRules?.[0]?.style
+                    ?.getPropertyValue("--ldm-output-sheet-marker")?.trim() || null;
+            } catch(error) {
+                return null;
+            }
+        };
+        let containsRule = (sheet, targetRule) => {
+            try {
+                return collectRuleRecords(sheet.cssRules || [])
+                    .some(record => record.rule === targetRule);
+            } catch(error) {
+                return false;
+            }
+        };
+        for(let sheet of sheets) {
+            allRecords.push(...collectRuleRecords(sheet.cssRules || [])
+                .map(record => ({ ...record, sheet })));
+        }
+        let countSelector = (records, selector, property) => records.filter(record =>
+            record.rule?.selectorText === selector &&
+            record.rule?.style?.getPropertyValue(property) !== ""
+        );
+        let mediaRecords = allRecords.filter(record =>
+            record.rule?.constructor?.name === "CSSMediaRule"
+        );
+        let matchingContexts = [];
+        for(let mediaRecord of mediaRecords) {
+            let mediaRule = mediaRecord.rule;
+            let childRecords = collectRuleRecords(
+                mediaRule.cssRules || [],
+                [...mediaRecord.ancestors, mediaRule]
+            );
+            let targetMatches = countSelector(childRecords, targetSelector, "color");
+            let peerMatches = countSelector(childRecords, peerSelector, "color");
+            let importantMatches = countSelector(childRecords, importantSelector, "color");
+            let siblingMatches = countSelector(allRecords.filter(record =>
+                !record.ancestors.includes(mediaRule)
+            ), siblingSelector, "color");
+            if(targetMatches.length === 1 && peerMatches.length === 1 &&
+                importantMatches.length === 1 && siblingMatches.length === 1) {
+                matchingContexts.push({
+                    sheet: mediaRecord.sheet,
+                    mediaRule,
+                    targetRule: targetMatches[0].rule,
+                    peerRule: peerMatches[0].rule,
+                    importantRule: importantMatches[0].rule,
+                    siblingRule: siblingMatches[0].rule
+                });
+            }
+        }
+        let uniqueContext = matchingContexts.length === 1
+            ? matchingContexts[0]
+            : null;
+        let originalSheetRules = reference.sheet
+            ? collectRuleRecords(reference.sheet.cssRules || [])
+            : [];
+        return {
+            snapshotAvailable: !!snapshot,
+            outputSheetCount: sheets.length,
+            originalSheetStillListed: sheets.includes(reference.sheet),
+            originalSheetMarker: sheetMarker(reference.sheet),
+            originalRulesStillPresent: {
+                mediaRule: originalSheetRules.some(record => record.rule === reference.mediaRule),
+                targetRule: originalSheetRules.some(record => record.rule === reference.targetRule),
+                peerRule: originalSheetRules.some(record => record.rule === reference.peerRule),
+                importantRule: originalSheetRules.some(record => record.rule === reference.importantRule),
+                siblingRule: originalSheetRules.some(record => record.rule === reference.siblingRule)
+            },
+            candidateCounts: {
+                mediaRules: mediaRecords.length,
+                targetColorRules: countSelector(allRecords, targetSelector, "color").length,
+                peerColorRules: countSelector(allRecords, peerSelector, "color").length,
+                importantColorRules: countSelector(allRecords, importantSelector, "color").length,
+                siblingColorRules: countSelector(allRecords, siblingSelector, "color").length,
+                completeContexts: matchingContexts.length
+            },
+            matchingContextIdentity: uniqueContext ? {
+                sheet: uniqueContext.sheet === reference.sheet,
+                mediaRule: uniqueContext.mediaRule === reference.mediaRule,
+                targetRule: uniqueContext.targetRule === reference.targetRule,
+                peerRule: uniqueContext.peerRule === reference.peerRule,
+                importantRule: uniqueContext.importantRule === reference.importantRule,
+                siblingRule: uniqueContext.siblingRule === reference.siblingRule
+            } : null,
+            matchingContextSummary: matchingContexts.slice(0, 3).map(context => ({
+                sheetMarker: sheetMarker(context.sheet),
+                mediaText: context.mediaRule.media?.mediaText?.trim() || "",
+                sheetIsInitial: context.sheet === reference.sheet
+            }))
+        };
+    };
+
     let getNestedOutputSnapshot = () => {
         let normalMatches = [];
         let importantMatches = [];
@@ -609,6 +706,7 @@
         sourceMediaRule.media.mediaText = originalMediaText;
         await sleep(220);
         let noOpSnapshot = await waitUntilStable(getOutputSnapshot, 1000, 250);
+        report.noOpIdentityDiagnostics = inspectOutputIdentity(initial, noOpSnapshot);
         report.checks.noOpProducesNoDirtyBatch = dirtyBatches.length === noOpDirtyCount;
         report.checks.noOpProducesNoActivationEvent = activationEvents.length === noOpActivationCount;
         report.checks.noOpPreservesOutputIdentity = !!noOpSnapshot &&
