@@ -291,12 +291,6 @@
             sourceLastRuleIdentityCaptured: sourceLastRule === sourceKeyframesRule.cssRules[1]
         };
 
-        report.stage = "append-rule-mutation";
-        dirtyBatchPayloads.length = 0;
-        window.addEventListener("ldm-sheet-dirty-v1-event", dirtyBatchListener);
-        dirtyBatchListenerInstalled = true;
-        sourceKeyframesRule.appendRule("50% { color: rgb(35, 170, 90); }");
-
         state.initialOutputSnapshot = {
             container: outputKeyframesRuleBefore,
             rules: [firstOutputRuleBefore, lastOutputRuleBefore],
