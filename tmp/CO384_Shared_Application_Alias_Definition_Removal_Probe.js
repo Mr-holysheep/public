@@ -19,6 +19,7 @@
                 previous = null;
                 stableSince = 0;
             } else if(previous &&
+                current.targetRuleCount === previous.targetRuleCount &&
                 current.firstSheet === previous.firstSheet &&
                 current.secondSheet === previous.secondSheet &&
                 current.firstMedia === previous.firstMedia &&
@@ -43,8 +44,7 @@
     let targetSelector = ".ldm-co379-shared-application-alias-target";
     let variableName = "--ldm-co384-shared-application-color";
     let initialVariableValue = "rgb(36, 74, 112)";
-    let nextVariableValue = "rgb(190, 80, 40)";
-    let report = {
+        let report = {
         test: "CO384 Shared Application Alias Definition Removal",
         expectedBuild: {
             content: "LDM-CONTENT-20261224-CO379",
@@ -413,6 +413,8 @@
         };
         report.checks = {
             ...report.checks,
+            initialAliasDefinitionPresent:
+                variableRule.style.getPropertyValue(variableName).trim() === initialVariableValue,
             fixtureHasTwoImportRulesAndRootStyle: sourceSheet.cssRules.length === 3,
             oneSharedDeclarationFound: initialColorApplication.applicationCount === 2,
             applicationIdsAreNonNullAndUnique:
@@ -552,7 +554,7 @@
                 aliasSyncDiagnostic?.sheetRebuiltAfterUnsupportedSync !== true
         };
         if(!Object.values(report.checks).every(value => value === true)) {
-            throw new Error("Shared Application alias Output Update checks did not all pass.");
+            throw new Error("Shared Application alias Definition Removal checks did not all pass.");
         }
         report.stage = "completed";
         report.pass = true;
