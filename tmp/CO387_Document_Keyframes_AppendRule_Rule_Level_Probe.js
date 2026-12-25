@@ -51,7 +51,7 @@
         build: { main: null, content: null },
         expectedBuild: {
             main: "LDM-MAIN-20261224-MA24",
-            content: "LDM-CONTENT-20261225-CO388"
+            content: "LDM-CONTENT-20261225-CO389"
         },
         stage: "build-handshake",
         pass: false,
