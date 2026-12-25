@@ -172,11 +172,18 @@
             record.rule?.selectorText === ":root" &&
             !!record.rule.style?.getPropertyValue("color")
         );
+        let aliasOutputs = records.filter(record =>
+            record.rule?.selectorText === ":root" &&
+            !!record.rule.style?.getPropertyValue(variableName).trim()
+        ).map(record => ({
+            rule: record.rule,
+            value: record.rule.style.getPropertyValue(variableName).trim()
+        }));
         return match ? {
             sheet,
             rule: match.rule,
             colorValue: match.rule.style.getPropertyValue("color").trim(),
-            aliasValue: match.rule.style.getPropertyValue(variableName).trim()
+            aliasOutputs
         } : null;
     };
     let getOutputSnapshot = () => {
@@ -354,8 +361,8 @@
         report.stage = "fixture-setup";
         styleElement.id = "ldm-co385-shared-application-" + suffix;
         styleElement.textContent =
-            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/c5947e0f65ccd14842c515d871a0e9529b093b6c/tmp/CO385_Shared_Application_Alias_Definition_Add_Fixture.css") screen;\n' +
-            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/c5947e0f65ccd14842c515d871a0e9529b093b6c/tmp/CO385_Shared_Application_Alias_Definition_Add_Fixture.css") print;\n' +
+            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/163c25fe69b410c45f2ab068ad6344b8cc6db8cf/tmp/CO385_Shared_Application_Alias_Definition_Add_Fixture.css") screen;\n' +
+            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/163c25fe69b410c45f2ab068ad6344b8cc6db8cf/tmp/CO385_Shared_Application_Alias_Definition_Add_Fixture.css") print;\n' +
             ':root { color: ' + baseRootColor + '; }';
         targetElement.className = targetSelector.slice(1);
         targetElement.textContent = "CO385 Shared Application Alias target";
@@ -386,9 +393,13 @@
         sourceSheetID = initialSnapshot.applicationSnapshot.sheetID;
         let initialOutput = await waitUntilStable(() => {
             let snapshot = getOutputSnapshot();
-            return snapshot.targetRuleCount === 0 ? snapshot : null;
+            return snapshot.targetRuleCount === 2 &&
+                snapshot.firstMediaText === "screen" &&
+                snapshot.secondMediaText === "print"
+                ? snapshot
+                : null;
         }, 3000, 250);
-        if(!initialOutput) throw new Error("The unresolved shared use-site unexpectedly produced Output rules or did not stabilize.");
+        if(!initialOutput) throw new Error("The two shared Application use-site Output rules did not appear and stabilize.");
         let initialRootOutput = await waitUntil(() => getRootOutput(), 3000);
         if(!initialRootOutput) throw new Error("The fixture root color Output rule did not appear.");
         let initialColorApplication = findColorApplication(initialSnapshot);
@@ -402,11 +413,16 @@
             sourceRuleCount: sourceSheet.cssRules.length,
             variableName,
             variableValue: variableRule.style.getPropertyValue(variableName).trim(),
+            rootRule: initialRootOutput.rule,
             declarationId: initialColorApplication.declarationId,
             applicationCount: initialColorApplication.applicationCount,
             applications: summarizeApplications(applications),
             output: {
                 targetRuleCount: initialOutput.targetRuleCount,
+                firstMediaText: initialOutput.firstMediaText,
+                secondMediaText: initialOutput.secondMediaText,
+                firstCssText: clip(initialOutput.firstCssText),
+                secondCssText: clip(initialOutput.secondCssText),
                 computedColor: initialOutput.targetColor,
                 rootColorValue: initialRootOutput.colorValue,
                 rootOutputSheetMarker: initialRootOutput.sheet.cssRules?.[0]?.style
@@ -417,7 +433,7 @@
             ...report.checks,
             initialAliasDefinitionAbsent:
                 variableRule.style.getPropertyValue(variableName).trim() === "" &&
-                initialRootOutput.aliasValue === "",
+                initialRootOutput.aliasOutputs.length === 0,
             fixtureHasTwoImportRulesAndRootStyle: sourceSheet.cssRules.length === 3,
             oneSharedDeclarationFound: initialColorApplication.applicationCount === 2,
             applicationIdsAreNonNullAndUnique:
@@ -432,7 +448,11 @@
                 new Set(applications.map(application => application.sourceKey)).size === 2 &&
                 new Set(applications.map(application => application.importRuleIndex)).size === 2,
             applicationPathsAreScreenAndPrint: !!firstApplication && !!secondApplication,
-            unresolvedUseSiteOutputAbsent: initialOutput.targetRuleCount === 0,
+            sharedUseSiteOutputsAlreadyExist:
+                initialOutput.targetRuleCount === 2 &&
+                initialOutput.firstMediaText === "screen" &&
+                initialOutput.secondMediaText === "print" &&
+                !!initialOutput.firstRule && !!initialOutput.secondRule,
             rootOutputRuleAlreadyExists: initialRootOutput.rule.selectorText === ":root" &&
                 initialRootOutput.colorValue !== ""
         };
@@ -444,6 +464,8 @@
         let activationStart = activationEventCount;
         let dirtyBatchStart = dirtyBatches.length;
         let initialComputedColor = initialOutput.targetColor;
+        let initialFirstRule = initialOutput.firstRule;
+        let initialSecondRule = initialOutput.secondRule;
         let initialRootRule = initialRootOutput.rule;
         let initialRootSheet = initialRootOutput.sheet;
         variableRule.style.setProperty(variableName, nextVariableValue);
@@ -498,7 +520,8 @@
             } : null,
             rootOutput: finalRootOutput ? {
                 colorValue: finalRootOutput.colorValue,
-                aliasValue: clip(finalRootOutput.aliasValue),
+                aliasOutputCount: finalRootOutput.aliasOutputs.length,
+                aliasValues: finalRootOutput.aliasOutputs.slice(0, 2).map(item => clip(item.value)),
                 rootRuleIdentityPreserved: finalRootOutput.rule === initialRootRule,
                 rootSheetIdentityPreserved: finalRootOutput.sheet === initialRootSheet
             } : null,
@@ -543,25 +566,25 @@
                     application.applicationId === secondApplication.applicationId &&
                     application.atPath.includes("@media print")
                 ),
-            bothSharedApplicationUseOutputsInserted:
+            bothSharedApplicationUseOutputsPreserved:
                 !!finalOutput && finalOutput.targetRuleCount === 2 &&
                 finalOutput.firstMediaText === "screen" &&
                 finalOutput.secondMediaText === "print" &&
-                !!finalOutput.firstRule && !!finalOutput.secondRule &&
-                !!finalOutput.firstColorValue && !!finalOutput.secondColorValue,
-            aliasDefinitionOutputAddedToExistingRootRule:
+                finalOutput.firstRule === initialFirstRule &&
+                finalOutput.secondRule === initialSecondRule,
+            aliasDefinitionOutputAddedToSourceSheet:
                 !!finalRootOutput &&
-                finalRootOutput.aliasValue !== "" &&
-                finalRootOutput.rule === initialRootRule &&
-                finalRootOutput.sheet === initialRootSheet,
+                finalRootOutput.aliasOutputs.length === 1 &&
+                finalRootOutput.aliasOutputs[0].value !== "" &&
+                finalRootOutput.sheet === initialRootSheet &&
+                finalRootOutput.rule === initialRootRule,
             bothApplicationsShareOneOutputSheet:
                 !!finalOutput && finalOutput.firstSheet === finalOutput.secondSheet,
             computedColorChanged:
                 !!finalOutput && finalOutput.targetColor !== initialComputedColor,
             aliasRefreshTargetsSharedApplications:
                 aliasSyncDiagnostic?.directTargetCount >= 3 &&
-                aliasSyncDiagnostic?.result?.targetCount >= 3 &&
-                aliasSyncDiagnostic?.result?.insertedRuleCount >= 2,
+                aliasSyncDiagnostic?.result?.targetCount >= 3,
             noActivationFallback: activationEventCount === activationStart,
             aliasRefreshCompletedWithoutRebuild:
                 aliasRefresh?.ok === true &&
@@ -598,7 +621,8 @@
                 computedColor: currentOutput.targetColor
             } : null,
             rootOutput: currentRootOutput ? {
-                aliasValue: clip(currentRootOutput.aliasValue),
+                aliasOutputCount: currentRootOutput.aliasOutputs.length,
+                aliasValues: currentRootOutput.aliasOutputs.slice(0, 2).map(item => clip(item.value)),
                 rootRuleIdentityPreserved: currentRootOutput.rule === report.initial?.rootRule
             } : null,
             dirtyBatchCount: dirtyBatches.length,
