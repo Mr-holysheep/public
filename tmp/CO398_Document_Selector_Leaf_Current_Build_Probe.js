@@ -526,6 +526,7 @@
         report.stage = "failed";
         report.pass = false;
     }
+    cleanup();
     state.report = report;
     return finish();
 })();
