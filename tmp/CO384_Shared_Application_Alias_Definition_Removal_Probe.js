@@ -41,7 +41,7 @@
         return null;
     };
     let suffix = Date.now().toString(36);
-    let targetSelector = ".ldm-co379-shared-application-alias-target";
+    let targetSelector = ".ldm-co384-shared-application-alias-target";
     let variableName = "--ldm-co384-shared-application-color";
     let initialVariableValue = "rgb(36, 74, 112)";
         let report = {
@@ -348,8 +348,8 @@
         report.stage = "fixture-setup";
         styleElement.id = "ldm-co384-shared-application-" + suffix;
         styleElement.textContent =
-            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/81cf129732ca33169c8a041b062a826b3fa47c71/tmp/CO379_Shared_Application_Alias_Update_Fixture.css") screen;\n' +
-            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/81cf129732ca33169c8a041b062a826b3fa47c71/tmp/CO379_Shared_Application_Alias_Update_Fixture.css") print;\n' +
+            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/c8393c83019d764bfc37f89712675c3aeebbcf4b/tmp/CO384_Shared_Application_Alias_Definition_Removal_Fixture.css") screen;\n' +
+            '@import url("https://raw.githubusercontent.com/Mr-holysheep/public/c8393c83019d764bfc37f89712675c3aeebbcf4b/tmp/CO384_Shared_Application_Alias_Definition_Removal_Fixture.css") print;\n' +
             ':root { --ldm-co379-shared-application-color: rgb(36, 74, 112); }';
         targetElement.className = targetSelector.slice(1);
         targetElement.textContent = "CO379 Shared Application Alias target";
