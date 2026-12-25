@@ -215,7 +215,7 @@
             return styleElement.sheet && getOutputSheets().length > 0 && matches.length === 1
                 ? matches[0]
                 : null;
-        }, 12000);
+        }, 3000);
         if(!initialReady) {
             throw new Error("Initial Output Rule was not available after fixture insertion.");
         }
