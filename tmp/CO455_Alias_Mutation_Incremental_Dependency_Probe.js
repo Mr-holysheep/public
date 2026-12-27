@@ -41,6 +41,7 @@
             main: "LDM-MAIN-20261227-MA31"
         },
         build: { content: null, main: null },
+        startedAt: Date.now(),
         stage: "build-handshake",
         pass: false,
         checks: {},
@@ -130,6 +131,60 @@
                 aliasRefresh: item.aliasRefresh || null,
                 error: item.error || null
             }));
+        let fanoutResults = report.batchDiagnostics.filter(item =>
+            item.phase === "shadow-root-fanout" &&
+            item.stage === "cssom-local-mutation-batch-stage-completed" &&
+            item.timestamp >= report.startedAt
+        );
+        let distinctFanoutBatchCount = new Set(fanoutResults.map(item => item.batchId)).size;
+        let fanoutRootResultsComplete = fanoutResults.length >= 2 &&
+            fanoutResults.every(item =>
+                item.ok === true &&
+                item.skipped !== true &&
+                item.targetRootCount > 0 &&
+                item.rootResults?.length === item.targetRootCount &&
+                item.rootResults.every(root =>
+                    root.demand?.ok === true &&
+                    root.output?.attempted === true &&
+                    root.output?.ok === true
+                )
+            );
+        report.shadowRootSummary = fanoutResults.map(item => ({
+            batchId: item.batchId,
+            targetRootCount: item.targetRootCount,
+            demandRefreshedRootCount: item.demandRefreshedRootCount,
+            demandSkippedRootCount: item.demandSkippedRootCount,
+            outputAttemptedRootCount: item.outputAttemptedRootCount,
+            outputSucceededRootCount: item.outputSucceededRootCount,
+            outputFailedRootCount: item.outputFailedRootCount,
+            outputNotAttemptedRootCount: item.outputNotAttemptedRootCount,
+            outputUpdatedRuleCount: item.outputUpdatedRuleCount,
+            rootResults: item.rootResults,
+            failures: item.failures
+        }));
+        report.checks.contentWorldDiagnosticsRetrieved =
+            report.diagnostic.source === "content-isolated-world-bridge" &&
+            report.diagnostic.buildId === report.expectedBuild.content;
+        report.checks.bothShadowRootFanoutBatchesCompleted =
+            distinctFanoutBatchCount >= 2 &&
+            fanoutResults.length >= 2 &&
+            fanoutResults.every(item => item.ok === true && item.skipped !== true);
+        report.checks.allShadowRootDemandsRefreshed =
+            fanoutResults.length >= 2 &&
+            fanoutResults.every(item =>
+                item.targetRootCount > 0 &&
+                item.demandRefreshedRootCount === item.targetRootCount &&
+                item.demandSkippedRootCount === 0
+            );
+        report.checks.allShadowRootOutputsSucceeded = fanoutRootResultsComplete &&
+            fanoutResults.every(item =>
+                item.outputAttemptedRootCount === item.targetRootCount &&
+                item.outputSucceededRootCount === item.targetRootCount &&
+                item.outputFailedRootCount === 0 &&
+                item.outputNotAttemptedRootCount === 0 &&
+                item.failures?.length === 0
+            );
+        report.pass = Object.values(report.checks).every(value => value === true);
         cleanup();
         console.log("[LDM CO458 ALIAS MUTATION INCREMENTAL]", report);
         console.log(report.pass
