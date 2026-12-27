@@ -177,7 +177,7 @@
         `;
         targetElement.className = targetSelector.slice(1);
         targetElement.textContent = "CO452 Alias Core target";
-        targetElement.style.cssText = "display:block; position:fixed; left:-10000px; top:0; border:1px solid;";
+        targetElement.style.cssText = "display:block; position:fixed; left:-10000px; top:0;";
         document.head.append(styleElement);
         document.body.append(targetElement);
         if(!styleElement.sheet || styleElement.sheet.cssRules.length !== 2) {
