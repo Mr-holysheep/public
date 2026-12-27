@@ -35,9 +35,9 @@
         ".ldm-co458-target-stable-3"
     ];
     let report = {
-        test: "CO460 Alias Mutation Deferred Root Completion",
+        test: "CO461 Alias Mutation Deferred Root Completion",
         expectedBuild: {
-            content: "LDM-CONTENT-20261228-CO460",
+            content: "LDM-CONTENT-20261228-CO461",
             main: "LDM-MAIN-20261227-MA31"
         },
         build: { content: null, main: null },
@@ -51,7 +51,7 @@
     let targetElements = selectors.map((selector,index) => {
         let element = document.createElement("div");
         element.className = selector.slice(1);
-        element.textContent = "CO460 Alias Mutation target " + (index + 1);
+        element.textContent = "CO461 Alias Mutation target " + (index + 1);
         element.style.cssText = "display:block; position:fixed; left:-10000px; top:0;";
         return element;
     });
@@ -59,12 +59,12 @@
         styleElement.remove();
         for(let element of targetElements) element.remove();
     };
-    let prior = globalThis.__LDM_CO460_ALIAS_MUTATION_INCREMENTAL_PROBE__;
+    let prior = globalThis.__LDM_CO461_ALIAS_MUTATION_INCREMENTAL_PROBE__;
     if(typeof prior?.cleanup === "function") prior.cleanup();
-    globalThis.__LDM_CO460_ALIAS_MUTATION_INCREMENTAL_PROBE__ = { report, cleanup };
+    globalThis.__LDM_CO461_ALIAS_MUTATION_INCREMENTAL_PROBE__ = { report, cleanup };
     let finish = async () => {
         let getDiagnosticResponse = () => {
-            let diagnosticRequestId = "CO460-DIAG-" + suffix + "-" + Date.now().toString(36);
+            let diagnosticRequestId = "CO461-DIAG-" + suffix + "-" + Date.now().toString(36);
             let diagnosticResponse = null;
             let diagnosticHandler = event => {
                 if(event.target !== window || typeof event.detail !== "string") return;
@@ -246,10 +246,10 @@
         report.checks.followupScanCompleted = followupScanCompleted;
         report.pass = Object.values(report.checks).every(value => value === true);
         cleanup();
-        console.log("[LDM CO460 ALIAS MUTATION INCREMENTAL]", report);
+        console.log("[LDM CO461 ALIAS MUTATION INCREMENTAL]", report);
         console.log(report.pass
-            ? "[LDM CO460 ALIAS MUTATION INCREMENTAL] ALL PASS"
-            : "[LDM CO460 ALIAS MUTATION INCREMENTAL] HAS FAILURES");
+            ? "[LDM CO461 ALIAS MUTATION INCREMENTAL] ALL PASS"
+            : "[LDM CO461 ALIAS MUTATION INCREMENTAL] HAS FAILURES");
         return report;
     };
     let getOutputSheets = () => {
@@ -308,7 +308,7 @@
     };
     try {
         if(!document.head || !document.body) throw new Error("Document head or body is unavailable.");
-        let requestId = "CO460-BUILD-" + suffix;
+        let requestId = "CO461-BUILD-" + suffix;
         let mainResponse = null;
         let contentResponse = null;
         let mainHandler = event => {
@@ -346,12 +346,12 @@
         if(!report.checks.buildIdsMatch) {
             report.error = "Build ID mismatch";
             alert(
-                "[LDM CO460 Alias Mutation] Build ID mismatch.\n" +
+                "[LDM CO461 Alias Mutation] Build ID mismatch.\n" +
                 "Expected Content: " + report.expectedBuild.content + "\n" +
                 "Actual Content: " + report.build.content + "\n" +
                 "Expected MAIN: " + report.expectedBuild.main + "\n" +
                 "Actual MAIN: " + report.build.main + "\n" +
-                "Load Content CO460 and MAIN MA31, refresh the page, then run the probe again."
+                "Load Content CO461 and MAIN MA31, refresh the page, then run the probe again."
             );
             return finish();
         }
