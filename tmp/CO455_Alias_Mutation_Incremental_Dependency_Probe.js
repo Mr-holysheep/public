@@ -226,7 +226,7 @@
                 !match.color.includes("--co455-other")
             )
         );
-        report.final = {
+        report.useSiteMutation = {
             colors: updated.values.map(item => item.computedColor),
             outputRuleColors: updated.values.map(item => item.matches.map(match => match.color)),
             outputRuleCounts: updated.values.map(item => item.matches.length),
@@ -236,18 +236,46 @@
                 JSON.stringify(initial.values[index+1].matches.map(match => match.color))
             )
         };
+
+        report.stage = "definition-mutation";
+        let beforeDefinitionMutation = updated;
+        let mutatedComputedColorBeforeDefinitionChange = updated.values[0].computedColor;
+        let stableComputedColorsBeforeDefinitionChange = updated.values.slice(1).map(item => item.computedColor);
+        let rootRule = styleElement.sheet.cssRules[0];
+        rootRule.style.setProperty("--co455-base", "rgb(20 180 60)");
+        let definitionUpdated = await waitUntilStable(() => {
+            let snapshot = getOutputSnapshot();
+            if(!snapshot) return null;
+            if(snapshot.values[0].computedColor !== mutatedComputedColorBeforeDefinitionChange) return null;
+            if(snapshot.values.slice(1).some((item,index) =>
+                item.computedColor === stableComputedColorsBeforeDefinitionChange[index]
+            )) return null;
+            return snapshot;
+        }, 3000, 250);
+        if(!definitionUpdated) throw new Error("The Definition mutation did not update all dependent Use-sites while preserving the independent Use-site.");
+        report.definitionMutation = {
+            colors: definitionUpdated.values.map(item => item.computedColor),
+            outputRuleColors: definitionUpdated.values.map(item => item.matches.map(match => match.color)),
+            mutatedUseSiteUnchanged:
+                definitionUpdated.values[0].computedColor === mutatedComputedColorBeforeDefinitionChange,
+            allBaseUseSitesChanged: definitionUpdated.values.slice(1).every((item,index) =>
+                item.computedColor !== stableComputedColorsBeforeDefinitionChange[index]
+            )
+        };
         report.checks = {
             ...report.checks,
             initialOutputCreated: initial.values.every(item => item.matches.length > 0),
-            singleUseSiteOutputChanged: report.final.mutatedOutputChanged,
+            singleUseSiteOutputChanged: report.useSiteMutation.mutatedOutputChanged,
             onlyMutatedComputedColorChanged:
                 updated.values[0].computedColor !== initialMutatedComputedColor &&
                 updated.values.slice(1).every((item,index) =>
                     item.computedColor === stableComputedColors[index]
                 ),
-            untouchedOutputRulesPreserved: report.final.stableOutputUnchanged,
+            untouchedOutputRulesPreserved: report.useSiteMutation.stableOutputUnchanged,
+            definitionMutationUpdatesDependentUseSites: report.definitionMutation.allBaseUseSitesChanged,
+            definitionMutationPreservesIndependentUseSite: report.definitionMutation.mutatedUseSiteUnchanged,
             outputValuesUseAliasNames: outputColorsNoOriginalNames,
-            allComputedColorsResolved: updated.values.every(item =>
+            allComputedColorsResolved: definitionUpdated.values.every(item =>
                 typeof item.computedColor === "string" && item.computedColor.length > 0
             )
         };
