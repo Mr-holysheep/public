@@ -35,9 +35,9 @@
         ".ldm-co458-target-stable-3"
     ];
     let report = {
-        test: "CO458 Alias Mutation Batch Stage Diagnostics",
+        test: "CO459 Alias Mutation Full-Chain Diagnostics",
         expectedBuild: {
-            content: "LDM-CONTENT-20261228-CO458",
+            content: "LDM-CONTENT-20261228-CO459",
             main: "LDM-MAIN-20261227-MA31"
         },
         build: { content: null, main: null },
@@ -63,20 +63,42 @@
     globalThis.__LDM_CO458_ALIAS_MUTATION_INCREMENTAL_PROBE__ = { report, cleanup };
     let finish = () => {
         report.finishedAt = Date.now();
+        let diagnosticRequestId = "CO459-DIAG-" + suffix;
+        let diagnosticResponse = null;
+        let diagnosticHandler = event => {
+            if(event.target !== window || typeof event.detail !== "string") return;
+            try {
+                let payload = JSON.parse(event.detail);
+                if(payload.requestId === diagnosticRequestId) diagnosticResponse = payload;
+            } catch(error) {}
+        };
+        window.addEventListener("ldm-output-lifecycle-diagnostic-response-v1-event", diagnosticHandler);
+        window.dispatchEvent(new CustomEvent("ldm-output-lifecycle-diagnostic-query-v1-event", {
+            detail: diagnosticRequestId,
+            bubbles: false,
+            composed: false
+        }));
+        window.removeEventListener("ldm-output-lifecycle-diagnostic-response-v1-event", diagnosticHandler);
         let outputDiag = globalThis.__LDM_OUTPUT_LIFECYCLE_DIAG_INSTANCES__?.at(-1);
-        report.batchDiagnostics = outputDiag?.events
+        let diagnosticEvents = diagnosticResponse?.events || outputDiag?.events || [];
+        report.diagnostic = {
+            source: diagnosticResponse ? "content-isolated-world-bridge" : outputDiag ? "current-world" : "unavailable",
+            buildId: diagnosticResponse?.buildId || outputDiag?.buildId || null,
+            eventCount: diagnosticEvents.length
+        };
+        report.batchDiagnostics = diagnosticEvents
             .filter(item =>
                 item.stage === "cssom-local-mutation-batch-processing-completed" ||
                 item.stage === "cssom-local-mutation-batch-processing-failed" ||
                 item.stage?.startsWith("cssom-local-mutation-batch-stage-")
             )
-            .slice(-32)
+            .slice(-48)
             .map(item => ({
                 stage: item.stage,
                 phase: item.batchStage || null,
                 timestamp: item.timestamp,
                 batchId: item.batchId,
-                sheetIDs: item.sheetIDs,
+                sheetIDs: item.sheetIDs || null,
                 ok: item.ok,
                 skipped: item.skipped,
                 reason: item.reason,
@@ -84,8 +106,30 @@
                 documentOutputMutationFailed: item.documentOutputMutationFailed,
                 dependencyClosureReuseEnabled: item.dependencyClosureReuseEnabled,
                 dependencyClosureRefreshTargetCount: item.dependencyClosureRefreshTargetCount,
-                error: item.error
-            })) || [];
+                shadowRootRefresh: item.shadowRootRefresh || null,
+                targetRootCount: item.targetRootCount ?? null,
+                deferredRootCount: item.deferredRootCount ?? null,
+                demandRefreshedRootCount: item.demandRefreshedRootCount ?? null,
+                demandSkippedRootCount: item.demandSkippedRootCount ?? null,
+                outputAttemptedRootCount: item.outputAttemptedRootCount ?? null,
+                outputSucceededRootCount: item.outputSucceededRootCount ?? null,
+                outputFailedRootCount: item.outputFailedRootCount ?? null,
+                outputNotAttemptedRootCount: item.outputNotAttemptedRootCount ?? null,
+                ruleLevelOutputRootCount: item.ruleLevelOutputRootCount ?? null,
+                rebuiltOutputRootCount: item.rebuiltOutputRootCount ?? null,
+                orderedRebuiltRootCount: item.orderedRebuiltRootCount ?? null,
+                outputUpdatedRuleCount: item.outputUpdatedRuleCount ?? null,
+                outputInsertedRuleCount: item.outputInsertedRuleCount ?? null,
+                outputRemovedRuleCount: item.outputRemovedRuleCount ?? null,
+                outputBuiltSheetCount: item.outputBuiltSheetCount ?? null,
+                outputRemovedSheetCount: item.outputRemovedSheetCount ?? null,
+                inlineUpdatedElementCount: item.inlineUpdatedElementCount ?? null,
+                inlineFailureCount: item.inlineFailureCount ?? null,
+                rootResults: item.rootResults || null,
+                failures: item.failures || null,
+                aliasRefresh: item.aliasRefresh || null,
+                error: item.error || null
+            }));
         cleanup();
         console.log("[LDM CO458 ALIAS MUTATION INCREMENTAL]", report);
         console.log(report.pass
@@ -187,7 +231,7 @@
         if(!report.checks.buildIdsMatch) {
             report.error = "Build ID mismatch";
             alert(
-                "[LDM CO458 Alias Mutation] Build ID mismatch.\n" +
+                "[LDM CO459 Alias Mutation] Build ID mismatch.\n" +
                 "Expected Content: " + report.expectedBuild.content + "\n" +
                 "Actual Content: " + report.build.content + "\n" +
                 "Expected MAIN: " + report.expectedBuild.main + "\n" +
