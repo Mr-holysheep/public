@@ -29,15 +29,15 @@
     };
     let suffix = Date.now().toString(36);
     let selectors = [
-        ".ldm-co455-target-mutated",
-        ".ldm-co455-target-stable-1",
-        ".ldm-co455-target-stable-2",
-        ".ldm-co455-target-stable-3"
+        ".ldm-co457-target-mutated",
+        ".ldm-co457-target-stable-1",
+        ".ldm-co457-target-stable-2",
+        ".ldm-co457-target-stable-3"
     ];
     let report = {
-        test: "CO455 Alias Mutation Incremental Dependency Closure",
+        test: "CO457 Alias Mutation Batch Stage Diagnostics",
         expectedBuild: {
-            content: "LDM-CONTENT-20261227-CO455",
+            content: "LDM-CONTENT-20261228-CO457",
             main: "LDM-MAIN-20261227-MA31"
         },
         build: { content: null, main: null },
@@ -50,7 +50,7 @@
     let targetElements = selectors.map((selector,index) => {
         let element = document.createElement("div");
         element.className = selector.slice(1);
-        element.textContent = "CO455 Alias Mutation target " + (index + 1);
+        element.textContent = "CO457 Alias Mutation target " + (index + 1);
         element.style.cssText = "display:block; position:fixed; left:-10000px; top:0;";
         return element;
     });
@@ -58,16 +58,39 @@
         styleElement.remove();
         for(let element of targetElements) element.remove();
     };
-    let prior = globalThis.__LDM_CO455_ALIAS_MUTATION_INCREMENTAL_PROBE__;
+    let prior = globalThis.__LDM_CO457_ALIAS_MUTATION_INCREMENTAL_PROBE__;
     if(typeof prior?.cleanup === "function") prior.cleanup();
-    globalThis.__LDM_CO455_ALIAS_MUTATION_INCREMENTAL_PROBE__ = { report, cleanup };
+    globalThis.__LDM_CO457_ALIAS_MUTATION_INCREMENTAL_PROBE__ = { report, cleanup };
     let finish = () => {
         report.finishedAt = Date.now();
+        let outputDiag = globalThis.__LDM_OUTPUT_LIFECYCLE_DIAG_INSTANCES__?.at(-1);
+        report.batchDiagnostics = outputDiag?.events
+            .filter(item =>
+                item.stage === "cssom-local-mutation-batch-processing-completed" ||
+                item.stage === "cssom-local-mutation-batch-processing-failed" ||
+                item.stage?.startsWith("cssom-local-mutation-batch-stage-")
+            )
+            .slice(-32)
+            .map(item => ({
+                stage: item.stage,
+                phase: item.batchStage || null,
+                timestamp: item.timestamp,
+                batchId: item.batchId,
+                sheetIDs: item.sheetIDs,
+                ok: item.ok,
+                skipped: item.skipped,
+                reason: item.reason,
+                failedStage: item.failedStage,
+                documentOutputMutationFailed: item.documentOutputMutationFailed,
+                dependencyClosureReuseEnabled: item.dependencyClosureReuseEnabled,
+                dependencyClosureRefreshTargetCount: item.dependencyClosureRefreshTargetCount,
+                error: item.error
+            })) || [];
         cleanup();
-        console.log("[LDM CO455 ALIAS MUTATION INCREMENTAL]", report);
+        console.log("[LDM CO457 ALIAS MUTATION INCREMENTAL]", report);
         console.log(report.pass
-            ? "[LDM CO455 ALIAS MUTATION INCREMENTAL] ALL PASS"
-            : "[LDM CO455 ALIAS MUTATION INCREMENTAL] HAS FAILURES");
+            ? "[LDM CO457 ALIAS MUTATION INCREMENTAL] ALL PASS"
+            : "[LDM CO457 ALIAS MUTATION INCREMENTAL] HAS FAILURES");
         return report;
     };
     let getOutputSheets = () => {
@@ -126,7 +149,7 @@
     };
     try {
         if(!document.head || !document.body) throw new Error("Document head or body is unavailable.");
-        let requestId = "CO455-BUILD-" + suffix;
+        let requestId = "CO457-BUILD-" + suffix;
         let mainResponse = null;
         let contentResponse = null;
         let mainHandler = event => {
@@ -164,27 +187,27 @@
         if(!report.checks.buildIdsMatch) {
             report.error = "Build ID mismatch";
             alert(
-                "[LDM CO455 Alias Mutation] Build ID mismatch.\n" +
+                "[LDM CO457 Alias Mutation] Build ID mismatch.\n" +
                 "Expected Content: " + report.expectedBuild.content + "\n" +
                 "Actual Content: " + report.build.content + "\n" +
                 "Expected MAIN: " + report.expectedBuild.main + "\n" +
                 "Actual MAIN: " + report.build.main + "\n" +
-                "Load Content CO455 and MAIN MA31, refresh the page, then run the probe again."
+                "Load Content CO457 and MAIN MA31, refresh the page, then run the probe again."
             );
             return finish();
         }
 
         report.stage = "fixture-setup";
-        styleElement.id = "ldm-co455-alias-mutation-" + suffix;
+        styleElement.id = "ldm-co457-alias-mutation-" + suffix;
         styleElement.textContent = `
             :root {
-                --co455-base: rgb(36 74 112);
-                --co455-other: rgb(190 80 40);
+                --co457-base: rgb(36 74 112);
+                --co457-other: rgb(190 80 40);
             }
-            ${selectors[0]} { color: var(--co455-base); }
-            ${selectors[1]} { color: var(--co455-base); }
-            ${selectors[2]} { color: var(--co455-base); }
-            ${selectors[3]} { color: var(--co455-base); }
+            ${selectors[0]} { color: var(--co457-base); }
+            ${selectors[1]} { color: var(--co457-base); }
+            ${selectors[2]} { color: var(--co457-base); }
+            ${selectors[3]} { color: var(--co457-base); }
         `;
         document.head.append(styleElement);
         document.body.append(...targetElements);
@@ -206,7 +229,7 @@
         let initialMutatedOutputColor = initial.values[0].matches[0].color;
         let initialMutatedComputedColor = initial.values[0].computedColor;
         let stableComputedColors = initial.values.slice(1).map(item => item.computedColor);
-        mutatedRule.style.setProperty("color", "var(--co455-other)");
+        mutatedRule.style.setProperty("color", "var(--co457-other)");
         let updated = await waitUntilStable(() => {
             let snapshot = getOutputSnapshot();
             if(!snapshot) return null;
@@ -222,8 +245,8 @@
 
         let outputColorsNoOriginalNames = updated.values.every(item =>
             item.matches.every(match =>
-                !match.color.includes("--co455-base") &&
-                !match.color.includes("--co455-other")
+                !match.color.includes("--co457-base") &&
+                !match.color.includes("--co457-other")
             )
         );
         report.useSiteMutation = {
@@ -242,7 +265,7 @@
         let mutatedComputedColorBeforeDefinitionChange = updated.values[0].computedColor;
         let stableComputedColorsBeforeDefinitionChange = updated.values.slice(1).map(item => item.computedColor);
         let rootRule = styleElement.sheet.cssRules[0];
-        rootRule.style.setProperty("--co455-base", "rgb(20 180 60)");
+        rootRule.style.setProperty("--co457-base", "rgb(20 180 60)");
         let definitionUpdated = await waitUntilStable(() => {
             let snapshot = getOutputSnapshot();
             if(!snapshot) return null;
