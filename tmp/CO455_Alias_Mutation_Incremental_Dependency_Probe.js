@@ -62,35 +62,79 @@
     let prior = globalThis.__LDM_CO458_ALIAS_MUTATION_INCREMENTAL_PROBE__;
     if(typeof prior?.cleanup === "function") prior.cleanup();
     globalThis.__LDM_CO458_ALIAS_MUTATION_INCREMENTAL_PROBE__ = { report, cleanup };
-    let finish = () => {
-        report.finishedAt = Date.now();
-        let diagnosticRequestId = "CO459-DIAG-" + suffix;
-        let diagnosticResponse = null;
-        let diagnosticHandler = event => {
-            if(event.target !== window || typeof event.detail !== "string") return;
-            try {
-                let payload = JSON.parse(event.detail);
-                if(payload.requestId === diagnosticRequestId) diagnosticResponse = payload;
-            } catch(error) {}
+    let finish = async () => {
+        let getDiagnosticResponse = () => {
+            let diagnosticRequestId = "CO460-DIAG-" + suffix + "-" + Date.now().toString(36);
+            let diagnosticResponse = null;
+            let diagnosticHandler = event => {
+                if(event.target !== window || typeof event.detail !== "string") return;
+                try {
+                    let payload = JSON.parse(event.detail);
+                    if(payload.requestId === diagnosticRequestId) diagnosticResponse = payload;
+                } catch(error) {}
+            };
+            window.addEventListener("ldm-output-lifecycle-diagnostic-response-v1-event", diagnosticHandler);
+            window.dispatchEvent(new CustomEvent("ldm-output-lifecycle-diagnostic-query-v1-event", {
+                detail: diagnosticRequestId,
+                bubbles: false,
+                composed: false
+            }));
+            window.removeEventListener("ldm-output-lifecycle-diagnostic-response-v1-event", diagnosticHandler);
+            return diagnosticResponse;
         };
-        window.addEventListener("ldm-output-lifecycle-diagnostic-response-v1-event", diagnosticHandler);
-        window.dispatchEvent(new CustomEvent("ldm-output-lifecycle-diagnostic-query-v1-event", {
-            detail: diagnosticRequestId,
-            bubbles: false,
-            composed: false
-        }));
-        window.removeEventListener("ldm-output-lifecycle-diagnostic-response-v1-event", diagnosticHandler);
+        let awaitedDiagnostics = report.checks.buildIdsMatch
+            ? await waitUntil(() => {
+                let payload = getDiagnosticResponse();
+                if(!payload) return null;
+                let batchEvents = (payload.events || []).filter(item =>
+                    item.stage === "cssom-local-mutation-batch-stage-completed" &&
+                    item.batchStage === "shadow-root-fanout" &&
+                    item.timestamp >= report.startedAt
+                );
+                if(batchEvents.length < 2) return null;
+                let allBatchRoots = batchEvents.flatMap(item => item.rootResults || []);
+                let deferredRootKeys = new Set(allBatchRoots
+                    .filter(root => root.demand?.reason === "alias-source-sheet-not-complete")
+                    .map(root => root.rootKey)
+                    .filter(Boolean));
+                if(!deferredRootKeys.size) {
+                    return allBatchRoots.every(root =>
+                        root.demand?.ok === true &&
+                        root.demand?.skipped !== true &&
+                        root.output?.attempted === true &&
+                        root.output?.ok === true
+                    ) ? payload : null;
+                }
+                let latestBatchTimestamp = Math.max(...batchEvents.map(item => item.timestamp));
+                let followups = (payload.events || []).filter(item =>
+                    item.stage === "shadow-root-alias-mutation-followup-scan-completed" &&
+                    item.timestamp > latestBatchTimestamp
+                );
+                let settledRoots = new Map();
+                for(let event of followups) {
+                    for(let root of event.rootResults || []) settledRoots.set(root.rootKey,root);
+                }
+                return [...deferredRootKeys].every(key => settledRoots.get(key)?.complete === true)
+                    ? payload
+                    : null;
+            }, 3000, 50)
+            : null;
+        let diagnosticResponse = awaitedDiagnostics || getDiagnosticResponse();
         let outputDiag = globalThis.__LDM_OUTPUT_LIFECYCLE_DIAG_INSTANCES__?.at(-1);
         let diagnosticEvents = diagnosticResponse?.events || outputDiag?.events || [];
+        report.finishedAt = Date.now();
         report.diagnostic = {
             source: diagnosticResponse ? "content-isolated-world-bridge" : outputDiag ? "current-world" : "unavailable",
             buildId: diagnosticResponse?.buildId || outputDiag?.buildId || null,
-            eventCount: diagnosticEvents.length
+            eventCount: diagnosticEvents.length,
+            awaitedFollowupCompletion: !!awaitedDiagnostics
         };
+        report.shadowRootTargetStates = diagnosticResponse?.shadowRootTargets || [];
         report.batchDiagnostics = diagnosticEvents
             .filter(item =>
                 item.stage === "cssom-local-mutation-batch-processing-completed" ||
                 item.stage === "cssom-local-mutation-batch-processing-failed" ||
+                item.stage === "shadow-root-alias-mutation-followup-scan-completed" ||
                 item.stage?.startsWith("cssom-local-mutation-batch-stage-")
             )
             .slice(-48)
@@ -131,24 +175,51 @@
                 aliasRefresh: item.aliasRefresh || null,
                 error: item.error || null
             }));
+        report.followupScanDiagnostics = report.batchDiagnostics.filter(item =>
+            item.stage === "shadow-root-alias-mutation-followup-scan-completed" &&
+            item.timestamp >= report.startedAt
+        );
         let fanoutResults = report.batchDiagnostics.filter(item =>
             item.phase === "shadow-root-fanout" &&
             item.stage === "cssom-local-mutation-batch-stage-completed" &&
             item.timestamp >= report.startedAt
         );
         let distinctFanoutBatchCount = new Set(fanoutResults.map(item => item.batchId)).size;
-        let fanoutRootResultsComplete = fanoutResults.length >= 2 &&
-            fanoutResults.every(item =>
-                item.ok === true &&
-                item.skipped !== true &&
-                item.targetRootCount > 0 &&
-                item.rootResults?.length === item.targetRootCount &&
-                item.rootResults.every(root =>
-                    root.demand?.ok === true &&
-                    root.output?.attempted === true &&
-                    root.output?.ok === true
-                )
-            );
+        let targetRootResults = fanoutResults.flatMap(item => item.rootResults || []);
+        let deferredRootKeys = new Set(targetRootResults
+            .filter(root => root.demand?.reason === "alias-source-sheet-not-complete")
+            .map(root => root.rootKey)
+            .filter(Boolean));
+        let finalRootStates = new Map();
+        for(let event of report.followupScanDiagnostics) {
+            for(let root of event.rootResults || []) finalRootStates.set(root.rootKey,root);
+        }
+        for(let state of report.shadowRootTargetStates) finalRootStates.set(state.rootKey,state);
+        let allTargetRootsComplete = targetRootResults.length > 0 &&
+            targetRootResults.every(root => {
+                if(root.demand?.ok === true && root.demand?.skipped !== true &&
+                    root.output?.attempted === true && root.output?.ok === true) return true;
+                return root.demand?.reason === "alias-source-sheet-not-complete" &&
+                    finalRootStates.get(root.rootKey)?.complete === true;
+            });
+        let allDeferredDemandsRefreshed = allTargetRootsComplete &&
+            [...deferredRootKeys].every(rootKey => {
+                let state = finalRootStates.get(rootKey);
+                return state?.demand?.ok === true &&
+                    state?.demand?.skipped !== true &&
+                    state?.demandPublished === true;
+            });
+        let allDeferredOutputsCurrent = allTargetRootsComplete &&
+            [...deferredRootKeys].every(rootKey => {
+                let state = finalRootStates.get(rootKey);
+                return state?.definition?.current === true &&
+                    state?.useSite?.current === true &&
+                    state?.ordered?.current === true;
+            });
+        let followupScanCompleted = allTargetRootsComplete &&
+            [...deferredRootKeys].every(rootKey => finalRootStates.get(rootKey)?.complete === true);
+        report.allTargetRootResults = targetRootResults;
+        report.finalDeferredRootResults = [...finalRootStates.values()];
         report.shadowRootSummary = fanoutResults.map(item => ({
             batchId: item.batchId,
             targetRootCount: item.targetRootCount,
@@ -169,21 +240,10 @@
             distinctFanoutBatchCount >= 2 &&
             fanoutResults.length >= 2 &&
             fanoutResults.every(item => item.ok === true && item.skipped !== true);
-        report.checks.allShadowRootDemandsRefreshed =
-            fanoutResults.length >= 2 &&
-            fanoutResults.every(item =>
-                item.targetRootCount > 0 &&
-                item.demandRefreshedRootCount === item.targetRootCount &&
-                item.demandSkippedRootCount === 0
-            );
-        report.checks.allShadowRootOutputsSucceeded = fanoutRootResultsComplete &&
-            fanoutResults.every(item =>
-                item.outputAttemptedRootCount === item.targetRootCount &&
-                item.outputSucceededRootCount === item.targetRootCount &&
-                item.outputFailedRootCount === 0 &&
-                item.outputNotAttemptedRootCount === 0 &&
-                item.failures?.length === 0
-            );
+        report.checks.allTargetRootsEventuallySettled = allTargetRootsComplete;
+        report.checks.allDeferredRootDemandsRefreshed = allDeferredDemandsRefreshed;
+        report.checks.allDeferredRootOutputsCurrent = allDeferredOutputsCurrent;
+        report.checks.followupScanCompleted = followupScanCompleted;
         report.pass = Object.values(report.checks).every(value => value === true);
         cleanup();
         console.log("[LDM CO458 ALIAS MUTATION INCREMENTAL]", report);
@@ -286,7 +346,7 @@
         if(!report.checks.buildIdsMatch) {
             report.error = "Build ID mismatch";
             alert(
-                "[LDM CO459 Alias Mutation] Build ID mismatch.\n" +
+                "[LDM CO460 Alias Mutation] Build ID mismatch.\n" +
                 "Expected Content: " + report.expectedBuild.content + "\n" +
                 "Actual Content: " + report.build.content + "\n" +
                 "Expected MAIN: " + report.expectedBuild.main + "\n" +
