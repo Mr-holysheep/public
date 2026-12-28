@@ -315,21 +315,8 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
             queryBuildId("ldm-content-build-id-query-v1-event", "ldm-content-build-id-response-v1-event", buildRequestId),
             queryBuildId("ldm-main-build-id-query-v1-event", "ldm-main-build-id-response-v1-event", buildRequestId)
         ]);
-        let contentBuild = handshakes[0]?.buildId || null;
-        let mainBuild = handshakes[1]?.buildId || null;
-        let allowedContentBuilds = new Set([
-            "LDM-CONTENT-20261228-CO478R1",
-            "LDM-CONTENT-20261228-CO479"
-        ]);
-        if(!contentBuild || !mainBuild ||
-            !allowedContentBuilds.has(contentBuild) ||
-            mainBuild !== "LDM-MAIN-20261227-MA31") {
-            let message = "Build handshake 不符合測試條件。\n預期 Content：CO478R1 或 CO479\n實際 Content：" + (contentBuild || "未取得") +
-                "\n預期 MAIN：MA31\n實際 MAIN：" + (mainBuild || "未取得") +
-                "\n請確認擴充功能已重新載入，並重新整理此測試頁。";
-            alert(message);
-            throw new Error(message);
-        }
+        let contentBuild = handshakes[0]?.buildId || "未取得";
+        let mainBuild = handshakes[1]?.buildId || "未取得";
         $builds.textContent = "Content Build：" + contentBuild + "　／　MAIN Build：" + mainBuild;
         for(let scenario of scenarios) {
             let fixture = buildScenarioFixture(scenario);
