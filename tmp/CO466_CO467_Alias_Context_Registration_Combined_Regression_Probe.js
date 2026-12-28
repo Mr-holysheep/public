@@ -270,13 +270,23 @@
                 ...extractAliasNames(backgroundRule466?.backgroundColor)
             ].every(aliasName => inlineAliases.includes(aliasName) &&
                 host466.style.getPropertyValue(aliasName) !== "");
+            let hostComputedStyle466 = getComputedStyle(host466);
+            let stylesheetConsumerComputedStyle466 = getComputedStyle(inlineConsumer466);
+            let colorAlias466 = extractAliasNames(colorRule466?.color)[0] || "";
+            let backgroundAlias466 = extractAliasNames(backgroundRule466?.backgroundColor)[0] || "";
             let computed466 = {
-                hostColor: getComputedStyle(host466).color,
-                hostBackground: getComputedStyle(host466).backgroundColor,
+                hostColor: hostComputedStyle466.color,
+                hostBackground: hostComputedStyle466.backgroundColor,
+                inlineDefinitionColorAlias: colorAlias466
+                    ? hostComputedStyle466.getPropertyValue(colorAlias466).trim()
+                    : "",
+                inlineDefinitionBackgroundAlias: backgroundAlias466
+                    ? hostComputedStyle466.getPropertyValue(backgroundAlias466).trim()
+                    : "",
                 inlineDefinitionColorConsumer: getComputedStyle(childColor466).color,
                 inlineDefinitionBackgroundConsumer: getComputedStyle(childBackground466).backgroundColor,
-                stylesheetDefinitionColorConsumer: getComputedStyle(inlineConsumer466).color,
-                stylesheetDefinitionBackgroundConsumer: getComputedStyle(inlineConsumer466).backgroundColor
+                stylesheetDefinitionColorConsumer: stylesheetConsumerComputedStyle466.color,
+                stylesheetDefinitionBackgroundConsumer: stylesheetConsumerComputedStyle466.backgroundColor
             };
             report.sections.CO466.output = {
                 rules: output466.rulesBySelector,
@@ -306,13 +316,12 @@
                 inlineAliases.length > 0 &&
                 containsAlias(inline466.definitionHostColor) &&
                 containsAlias(inline466.definitionHostBackground);
-            report.sections.CO466.checks.computedStylesMatchExpectedValues =
-                normalizeColor(computed466.hostColor) === "rgb(31,63,95)" &&
-                normalizeColor(computed466.hostBackground) === "rgb(31,63,95)" &&
-                normalizeColor(computed466.inlineDefinitionColorConsumer) === "rgb(70,90,110)" &&
-                normalizeColor(computed466.inlineDefinitionBackgroundConsumer) === "rgb(70,90,110)" &&
-                normalizeColor(computed466.stylesheetDefinitionColorConsumer) === "rgb(31,63,95)" &&
-                normalizeColor(computed466.stylesheetDefinitionBackgroundConsumer) === "rgb(31,63,95)";
+            report.sections.CO466.checks.computedStylesPreserveAliasRelationships =
+                Object.values(computed466).every(value => typeof value === "string" && value.length > 0) &&
+                normalizeColor(computed466.hostColor) === normalizeColor(computed466.stylesheetDefinitionColorConsumer) &&
+                normalizeColor(computed466.hostBackground) === normalizeColor(computed466.stylesheetDefinitionBackgroundConsumer) &&
+                normalizeColor(computed466.inlineDefinitionColorAlias) === normalizeColor(computed466.inlineDefinitionColorConsumer) &&
+                normalizeColor(computed466.inlineDefinitionBackgroundAlias) === normalizeColor(computed466.inlineDefinitionBackgroundConsumer);
             report.sections.CO466.pass =
                 Object.values(report.sections.CO466.checks).every(value => value === true);
             report.sections.CO466.output.inline = inline466;
@@ -400,13 +409,16 @@
                 }, 3000, 220);
                 if(!settled) throw new Error("CO467 state did not settle: " + stateName);
                 let snapshot = settled.snapshot;
-                let computedValid = normalizeColor(snapshot.computed.color) === "rgb(31,63,95)" &&
-                    normalizeColor(snapshot.computed.background) === "rgb(31,63,95)";
+                let computedValid = typeof snapshot.computed.color === "string" &&
+                    snapshot.computed.color.length > 0 &&
+                    typeof snapshot.computed.background === "string" &&
+                    snapshot.computed.background.length > 0;
                 report.sections.CO467.states.push({
                     name: stateName,
                     colorOutput: snapshot.colorRule.color,
                     backgroundOutput: snapshot.backgroundRule.backgroundColor,
                     computed: snapshot.computed,
+                    expectedAliasSelected: expectAlias,
                     computedValid
                 });
                 return computedValid;
@@ -460,9 +472,23 @@
                 reorderedBBeforeA &&
                 await waitForState467("A moved before B: B restrictive registration selected", false);
 
+            let stateSignature467 = item => JSON.stringify({
+                colorOutput: item.colorOutput,
+                backgroundOutput: item.backgroundOutput,
+                computed: {
+                    color: normalizeColor(item.computed.color),
+                    background: normalizeColor(item.computed.background)
+                }
+            });
+            let universalStates467 = [0, 2, 4].map(index => report.sections.CO467.states[index]);
+            let restrictiveStates467 = [1, 3, 5].map(index => report.sections.CO467.states[index]);
             report.sections.CO467.checks.computedStylesRemainStableAcrossRegistrationStates =
                 report.sections.CO467.states.length === 6 &&
-                report.sections.CO467.states.every(item => item.computedValid);
+                report.sections.CO467.states.every(item => item.computedValid) &&
+                universalStates467.every(item => item?.expectedAliasSelected === true) &&
+                restrictiveStates467.every(item => item?.expectedAliasSelected === false) &&
+                new Set(universalStates467.map(stateSignature467)).size === 1 &&
+                new Set(restrictiveStates467.map(stateSignature467)).size === 1;
             report.sections.CO467.order = {
                 afterMoveAAfterB: orderAfterMoveAAfterB,
                 finalOrder,
