@@ -1,7 +1,7 @@
 (async () => {
     let reportKey = "data-ldm-co479-perf-run";
     let expectedBuild = {
-        content: "LDM-CONTENT-20261228-CO478R1",
+        content: "LDM-CONTENT-20261228-CO479",
         main: "LDM-MAIN-20261227-MA31"
     };
     let result = {
