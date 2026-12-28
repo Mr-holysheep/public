@@ -69,6 +69,7 @@
             "Run this script in the DevTools page/top execution context so MAIN World CSSStyleDeclaration mutation wrappers are invoked.",
             "Run the companion Collector Probe in the LDM Content Script ISOLATED context at the same time; it captures the Content-only lifecycle event ring buffer before entries are evicted.",
             "This probe does not modify LazyDarkMode source code.",
+            "A Use-site Alias identifier may remain stable; mutation validation instead requires a MAIN dirty-batch declaration record, changed Output stylesheet content, and changed target computed color while other consumers remain stable.",
             "Phase timing is the enclosing Dependency Mapping duration, not an isolated timer around reuseDefinitionClosure().",
             "reuseDefinitionRefVisitEstimate is derived from fixture topology, not an internal runtime counter."
         ]
