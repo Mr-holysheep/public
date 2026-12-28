@@ -104,7 +104,7 @@
     console.info("[LDM CO466+CO467+CO473+CO475+CO476+CO477+CO478 COMBINED REGRESSION] STARTED", {
         expectedBuild,
         state: "running",
-        inspect: "globalThis.__LDM_CO466_CO467+CO473_CO475_CO476_CO477_CO478_COMBINED_PROBE__"
+        inspect: "globalThis.__LDM_CO466_CO467_CO473_CO475_CO476_CO477_CO478_COMBINED_PROBE__"
     });
     let finish = () => {
         report.finishedAt = Date.now();
