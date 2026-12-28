@@ -10,11 +10,10 @@
         pass: false,
         error: null,
         initialProfile: null,
-        mutationProfiles: []
     };
 
     function queryBuildId(queryEventName, responseEventName) {
-        let requestId = "CO467-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+        let requestId = "CO468-" + Date.now() + "-" + Math.random().toString(36).slice(2);
         let response = null;
         function onResponse(event) {
             if(event.target !== window || event.currentTarget !== window ||
@@ -71,7 +70,7 @@
         if(!Array.isArray(instances)) {
             report.error = "content-diagnostic-context-unavailable";
             alert(
-                "Build handshake PASS: Content CO467 / MAIN MA31.\n" +
+                "Build handshake PASS: Content CO468 / MAIN MA31.\n" +
                 "請將 Probe 改在 DevTools 的 Content Isolated World Console 執行。\n" +
                 "目前執行環境無法讀取 Content 專屬 Alias Profile。"
             );
@@ -85,14 +84,13 @@
         if(!diagnostic) {
             report.error = "content-diagnostic-instance-unavailable";
             alert(
-                "Build handshake PASS: Content CO467 / MAIN MA31.\n" +
-                "但目前 Content Isolated World 找不到對應的 CO467 Diagnostic Instance。"
+                "Build handshake PASS: Content CO468 / MAIN MA31.\n" +
+                "但目前 Content Isolated World 找不到對應的 CO468 Diagnostic Instance。"
             );
             console.log(report);
             return report;
         }
 
-        report.stage = "collecting";
         report.stage = "collecting";
         let initialProfile = diagnostic.lastAliasMappingProfile || null;
         let closureProfiles = initialProfile?.dependencyClosureProfile || null;
