@@ -1,5 +1,5 @@
 (async () => {
-    let waitUntil = async (callback, timeout = 3000, interval = 35) => {
+    let waitUntil = async (callback, timeout = 3000, interval = 20) => {
         let deadline = Date.now() + Math.min(Math.max(timeout, 0), 3000);
         while(Date.now() <= deadline) {
             let value = callback();
@@ -23,11 +23,13 @@
                 previous = current;
                 stableSince = Date.now();
             }
-            await new Promise(resolve => setTimeout(resolve, 35));
+            await new Promise(resolve => setTimeout(resolve, 20));
         }
         return null;
     };
     let suffix = Date.now().toString(36);
+    let runId = "CO479-" + suffix;
+    let reportKey = "data-ldm-co479-perf-run";
     let expectedBuild = {
         content: "LDM-CONTENT-20261228-CO478R1",
         main: "LDM-MAIN-20261227-MA31"
@@ -35,12 +37,15 @@
     let report = {
         test: "CO479 Previous Definition Metadata Reuse Performance Baseline",
         runRole: "CO478R1-before-CO479",
+        runId,
         expectedBuild,
         build: { content: null, main: null },
-        executionContext: "unknown",
+        executionContext: "page-main-world",
         stage: "build-handshake",
         pass: false,
         error: null,
+        startedAt: Date.now(),
+        finishedAt: null,
         method: {
             warmupRounds: 2,
             measuredRounds: 7,
@@ -61,40 +66,44 @@
         },
         scenarios: [],
         coverageNotes: [
+            "Run this script in the DevTools page/top execution context so MAIN World CSSStyleDeclaration mutation wrappers are invoked.",
+            "Run the companion Collector Probe in the LDM Content Script ISOLATED context at the same time; it captures the Content-only lifecycle event ring buffer before entries are evicted.",
             "This probe does not modify LazyDarkMode source code.",
-            "The shared scenarios make many distinct Use-sites reach the same Definition chain; the disjoint scenario keeps the per-Use-site chain depth but gives each Use-site its own Definitions.",
-            "reuseDefinitionRefVisitEstimate is derived from the controlled fixture topology, not an internal runtime counter.",
-            "Phase timing is the enclosing Dependency Mapping duration, not an isolated timer around reuseDefinitionClosure()."
+            "Phase timing is the enclosing Dependency Mapping duration, not an isolated timer around reuseDefinitionClosure().",
+            "reuseDefinitionRefVisitEstimate is derived from fixture topology, not an internal runtime counter."
         ]
     };
-    let previousProbe = globalThis.__LDM_CO479_PERF_BASELINE_PROBE__;
-    if(typeof previousProbe?.cleanup === "function") previousProbe.cleanup();
-    let probeState = {
-        report,
-        status: "running",
-        startedAt: Date.now(),
-        cleanup: () => {
-            for(let fixture of probeState.fixtures || []) {
-                fixture.style?.remove();
-                fixture.container?.remove();
+    let fixtures = [];
+    let publish = status => {
+        report.stage = status;
+        document.documentElement?.setAttribute(reportKey, JSON.stringify(report));
+        window.dispatchEvent(new CustomEvent("ldm-co479-perf-run-v1-event", {
+            detail: JSON.stringify({ runId, status, reportKey }),
+            bubbles: false,
+            composed: false
+        }));
+    };
+    let cleanup = () => {
+        for(let fixture of fixtures) {
+            fixture.style.remove();
+            fixture.container.remove();
+        }
+        fixtures = [];
+    };
+    let previousReport = document.documentElement?.getAttribute(reportKey);
+    if(previousReport) {
+        try {
+            let previous = JSON.parse(previousReport);
+            if(previous?.stage === "running") {
+                report.error = "another-co479-run-is-still-active";
+                report.stage = "failed";
+                report.finishedAt = Date.now();
+                publish("failed");
+                console.log("[LDM CO479 PERF RUNNER] RESULT", report);
+                return report;
             }
-            probeState.status = "cleaned";
-        },
-        fixtures: []
-    };
-    globalThis.__LDM_CO479_PERF_BASELINE_PROBE__ = probeState;
-    let finish = () => {
-        report.finishedAt = Date.now();
-        report.durationMs = report.finishedAt - probeState.startedAt;
-        report.pass = report.scenarios.length === report.method.scenarios.length &&
-            report.scenarios.every(item => item.pass === true);
-        report.stage = "completed";
-        probeState.status = report.pass ? "passed" : "failed";
-        probeState.cleanup();
-        console.log("[LDM CO479 PERF BASELINE] RESULT", report);
-        return report;
-    };
-    let diagnostic = null;
+        } catch(error) {}
+    }
     let queryBuildId = async (queryEventName, responseEventName, requestId) => {
         let response = null;
         let handler = event => {
@@ -113,16 +122,6 @@
         let result = await waitUntil(() => response, 1000);
         window.removeEventListener(responseEventName, handler);
         return result;
-    };
-    let getLatestMutationEvent = () => {
-        let events = diagnostic?.events;
-        if(!Array.isArray(events)) return null;
-        for(let index = events.length - 1; index >= 0; index--) {
-            if(events[index]?.stage === "cssom-local-mutation-batch-processing-completed") {
-                return events[index];
-            }
-        }
-        return null;
     };
     let getOutputSheets = () => {
         let result = [];
@@ -166,12 +165,6 @@
     let containsAlias = value =>
         typeof value === "string" &&
         /--ldm-[a-z0-9]+(?:-nc)?-v[1-9][0-9]*/i.test(value);
-    let median = values => {
-        let sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
-        if(!sorted.length) return null;
-        let middle = Math.floor(sorted.length / 2);
-        return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-    };
     let buildScenarioFixture = scenario => {
         let style = document.createElement("style");
         let container = document.createElement("div");
@@ -214,9 +207,10 @@
             element.textContent = scenario.name + " consumer " + index;
             container.append(element);
         }
-        if(scenario.topology === "shared") {
-            declarations.push(altName + ": rgb(var(" + prefix + "-shared-" + scenario.chainDepth + "));");
-        } else {
+        let altDependencyName = scenario.topology === "shared"
+            ? prefix + "-shared-" + scenario.chainDepth
+            : prefix + "-private-alt-" + scenario.chainDepth;
+        if(scenario.topology === "disjoint") {
             for(let depth = 0; depth <= scenario.chainDepth; depth++) {
                 let name = prefix + "-private-alt-" + depth;
                 let value = depth === 0
@@ -224,11 +218,8 @@
                     : "var(" + prefix + "-private-alt-" + (depth - 1) + ")";
                 declarations.push(name + ": " + value + ";");
             }
-            declarations.push(altName + ": rgb(var(" + prefix + "-private-alt-" + scenario.chainDepth + "));");
         }
-        let targetRuleIndex = 0;
-        let targetBranchName = branchNames[0];
-        rules[targetRuleIndex] = selectors[0] + " { color: var(" + targetBranchName + "); }";
+        declarations.push(altName + ": rgb(var(" + altDependencyName + "));");
         style.id = "co479-perf-" + suffix + "-" + scenario.name;
         style.textContent = ":root { " + declarations.join(" ") + " }\n" + rules.join("\n");
         container.id = "co479-fixture-" + suffix + "-" + scenario.name;
@@ -241,7 +232,7 @@
             container,
             selectors,
             targetRule,
-            targetBranchName,
+            targetBranchName: branchNames[0],
             altName,
             chainDepth: scenario.chainDepth,
             consumers: scenario.consumers
@@ -264,7 +255,7 @@
         let fixture = null;
         try {
             fixture = buildScenarioFixture(scenario);
-            probeState.fixtures.push(fixture);
+            fixtures.push(fixture);
             if(!fixture.style.sheet || !fixture.targetRule ||
                 fixture.style.sheet.cssRules.length !== scenario.consumers + 1) {
                 throw new Error("Fixture stylesheet did not create the expected root and consumer rules.");
@@ -279,93 +270,70 @@
             }, 3000, 220);
             if(!settled) throw new Error("Initial Alias Output did not settle for " + scenario.name + ".");
 
+            let previousTargetValue = settled.output.get(fixture.selectors[0]);
             let expectedReuseMinimum = scenario.consumers - 1;
             let altTurn = false;
             let sampleCount = report.method.warmupRounds + report.method.measuredRounds;
             for(let index = 0; index < sampleCount; index++) {
-                let previousEvent = getLatestMutationEvent();
+                let nextName = altTurn ? fixture.targetBranchName : fixture.altName;
                 altTurn = !altTurn;
-                let nextName = altTurn ? fixture.altName : fixture.targetBranchName;
+                let mutationStartedAt = Date.now();
                 fixture.targetRule.style.setProperty("color", "var(" + nextName + ")");
-                let event = await waitUntil(() => {
-                    let current = getLatestMutationEvent();
-                    if(!current || current === previousEvent) return null;
-                    let refresh = current.aliasRefresh;
-                    if(!refresh || refresh.skipped === true) return null;
-                    if(!Number.isFinite(refresh.dependencyClosureReusedCount) ||
-                        !Number.isFinite(refresh.dependencyClosureRecomputedCount)) return null;
-                    return current;
-                }, 3000);
-                if(!event) throw new Error("No completed Alias Mutation Profile was recorded for " + scenario.name + " sample " + index + ".");
-
-                let refresh = event.aliasRefresh;
-                let timings = refresh.aliasPhaseTimings || {};
-                let colorDependencyMs = timings["root-alias-color-dependency"];
-                let nonColorDependencyMs = timings["root-alias-non-color-dependency"];
+                let changed = await waitUntil(() => {
+                    let current = readOutputValues(fixture.selectors).get(fixture.selectors[0]);
+                    return containsAlias(current) && current !== previousTargetValue
+                        ? current
+                        : null;
+                }, 3000, 20);
+                if(!changed) throw new Error(
+                    "Output Alias did not change after MAIN World CSSOM setProperty for " +
+                    scenario.name + " sample " + (index + 1) + "."
+                );
+                let stable = await waitUntilStable(() => {
+                    let output = readOutputValues(fixture.selectors);
+                    if(!fixture.selectors.every(selector => containsAlias(output.get(selector)))) return null;
+                    let targetValue = output.get(fixture.selectors[0]);
+                    if(targetValue === previousTargetValue) return null;
+                    return {
+                        signature: fixture.selectors.map(selector => output.get(selector)).join("|"),
+                        output
+                    };
+                }, 3000, 220);
+                if(!stable) throw new Error(
+                    "Alias Output did not stabilize after mutation for " +
+                    scenario.name + " sample " + (index + 1) + "."
+                );
                 let sample = {
                     round: index + 1,
                     kind: index < report.method.warmupRounds ? "warmup" : "measured",
-                    batchId: event.batchId ?? null,
-                    timestamp: event.timestamp ?? null,
-                    refreshOk: refresh.ok === true,
-                    reuseEnabled: refresh.dependencyClosureReuseEnabled === true,
-                    refreshTargetCount: refresh.dependencyClosureRefreshTargetCount ?? null,
-                    reusedCount: refresh.dependencyClosureReusedCount,
-                    recomputedCount: refresh.dependencyClosureRecomputedCount,
+                    mutationStartedAt,
+                    outputSettledAt: Date.now(),
+                    previousTargetValue,
+                    nextTargetValue: changed,
+                    targetOutputChanged: changed !== previousTargetValue,
                     expectedFixtureReuseMinimum: expectedReuseMinimum,
                     fixtureDefinitionRefVisitEstimateMinimum:
                         expectedReuseMinimum * (scenario.chainDepth + 2),
-                    colorDependencyMs: Number.isFinite(colorDependencyMs) ? colorDependencyMs : null,
-                    nonColorDependencyMs: Number.isFinite(nonColorDependencyMs) ? nonColorDependencyMs : null,
-                    dependencyClosureProfile: refresh.dependencyClosureProfile || null
+                    outputIntegrity: fixture.selectors.every(selector =>
+                        containsAlias(stable.output.get(selector))
+                    )
                 };
-                sample.valid = sample.refreshOk &&
-                    sample.reuseEnabled &&
-                    sample.refreshTargetCount === 1 &&
-                    sample.reusedCount >= expectedReuseMinimum &&
-                    Number.isFinite(sample.colorDependencyMs);
                 result.samples.push(sample);
-                if(!sample.valid) throw new Error(
-                    "Mutation did not produce the expected reuse shape for " + scenario.name +
-                    ": " + JSON.stringify({
-                        refreshTargetCount: sample.refreshTargetCount,
-                        reusedCount: sample.reusedCount,
-                        expectedReuseMinimum,
-                        reuseEnabled: sample.reuseEnabled,
-                        refreshOk: sample.refreshOk
-                    })
-                );
+                previousTargetValue = stable.output.get(fixture.selectors[0]);
+                report.scenarios = [
+                    ...report.scenarios.filter(item => item.name !== result.name),
+                    result
+                ];
+                publish("running");
             }
-
-            let measured = result.samples.filter(item => item.kind === "measured" && item.valid);
-            result.validSampleCount = measured.length;
-            result.summary = {
-                colorDependencyMedianMs: median(measured.map(item => item.colorDependencyMs)),
-                nonColorDependencyMedianMs: median(measured.map(item => item.nonColorDependencyMs)),
-                combinedDependencyMedianMs: median(measured
-                    .map(item => item.colorDependencyMs + (item.nonColorDependencyMs || 0))),
-                reusedCountMedian: median(measured.map(item => item.reusedCount)),
-                recomputedCountMedian: median(measured.map(item => item.recomputedCount)),
-                refreshTargetCountMedian: median(measured.map(item => item.refreshTargetCount)),
-                fixtureDefinitionRefVisitEstimateMinimum:
-                    expectedReuseMinimum * (scenario.chainDepth + 2)
-            };
             let finalOutput = readOutputValues(fixture.selectors);
             result.outputIntegrity = fixture.selectors.every(selector =>
                 containsAlias(finalOutput.get(selector))
             );
-            result.pass = result.validSampleCount === report.method.measuredRounds &&
-                result.outputIntegrity;
+            result.pass = result.samples.length === sampleCount && result.outputIntegrity;
+            if(!result.pass) throw new Error("Output integrity check failed for " + scenario.name + ".");
         } catch(error) {
             result.error = String(error?.stack || error);
-        } finally {
-            if(fixture) {
-                fixture.style.remove();
-                fixture.container.remove();
-                await waitUntil(() => fixture.selectors.every(selector =>
-                    !containsAlias(readOutputValues([selector]).get(selector))
-                ), 3000);
-            }
         }
         return result;
     };
@@ -391,6 +359,8 @@
         if(report.build.content !== expectedBuild.content ||
             report.build.main !== expectedBuild.main) {
             report.error = "build-handshake-mismatch";
+            report.finishedAt = Date.now();
+            publish("failed");
             alert(
                 "[LDM CO479 PERF] Build handshake mismatch.\n" +
                 "Expected Content: " + expectedBuild.content + "\n" +
@@ -398,47 +368,38 @@
                 "Expected MAIN: " + expectedBuild.main + "\n" +
                 "Actual MAIN: " + (report.build.main || "no response")
             );
-            return finish();
+            console.log("[LDM CO479 PERF RUNNER] RESULT", report);
+            return report;
         }
-
-        let instances = globalThis.__LDM_OUTPUT_LIFECYCLE_DIAG_INSTANCES__;
-        report.executionContext = Array.isArray(instances)
-            ? "content-isolated-world"
-            : "page-or-other-world";
-        if(!Array.isArray(instances)) {
-            report.error = "content-diagnostic-context-unavailable";
-            alert(
-                "Build handshake PASS: Content CO478R1 / MAIN MA31.\n" +
-                "請在 DevTools 的 LazyDarkMode Content Script ISOLATED Console 執行 Probe。"
-            );
-            return finish();
+        if(!document.head || !document.body || !document.documentElement) {
+            throw new Error("Document head, body or documentElement is unavailable.");
         }
-        diagnostic = [...instances].reverse().find(item =>
-            item?.buildId === report.build.content
-        );
-        if(!diagnostic) {
-            report.error = "content-diagnostic-instance-unavailable";
-            alert("Build handshake PASS，但找不到對應的 CO478R1 Diagnostic Instance。");
-            return finish();
-        }
-        if(!document.head || !document.body) {
-            report.error = "document-head-or-body-unavailable";
-            return finish();
-        }
-
-        report.stage = "benchmarking";
+        publish("running");
         for(let scenario of report.method.scenarios) {
             let result = await runScenario(scenario);
-            report.scenarios.push(result);
-            if(!result.pass) break;
+            if(!report.scenarios.some(item => item.name === scenario.name)) {
+                report.scenarios.push(result);
+            }
+            if(!result.pass) throw new Error(result.error || "Scenario failed: " + scenario.name);
         }
-        return finish();
+        report.finishedAt = Date.now();
+        report.pass = report.scenarios.length === report.method.scenarios.length &&
+            report.scenarios.every(item => item.pass === true);
+        publish(report.pass ? "completed" : "failed");
+        cleanup();
+        report.cleanupCompleted = true;
+        document.documentElement?.setAttribute(reportKey, JSON.stringify(report));
+        console.log("[LDM CO479 PERF RUNNER] RESULT", report);
+        return report;
     } catch(error) {
         report.error = String(error?.stack || error);
-        report.stage = "failed";
-        probeState.status = "failed";
-        probeState.cleanup();
-        console.log("[LDM CO479 PERF BASELINE] RESULT", report);
+        report.finishedAt = Date.now();
+        report.pass = false;
+        publish("failed");
+        cleanup();
+        report.cleanupCompleted = true;
+        document.documentElement?.setAttribute(reportKey, JSON.stringify(report));
+        console.log("[LDM CO479 PERF RUNNER] RESULT", report);
         return report;
     }
 })();
