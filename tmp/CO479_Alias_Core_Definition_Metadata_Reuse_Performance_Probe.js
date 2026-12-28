@@ -55,7 +55,7 @@
                 { name: "large-shared", consumers: 32, chainDepth: 18, topology: "shared" },
                 { name: "large-disjoint", consumers: 32, chainDepth: 18, topology: "disjoint" }
             ],
-            mutation: "Toggle only consumer[0].color between two branch variables; all other Use-sites remain unchanged.",
+            mutation: "Assign only consumer[0].style.color between two branch variables through the MAIN CSSRule style Proxy; all other Use-sites remain unchanged.",
             primaryMetric: "median root-alias-color-dependency phase duration",
             secondaryMetrics: [
                 "root-alias-non-color-dependency phase duration",
@@ -182,6 +182,13 @@
                     : "var(" + prefix + "-shared-" + (depth - 1) + ")";
                 declarations.push(name + ": " + value + ";");
             }
+            for(let depth = 0; depth <= scenario.chainDepth; depth++) {
+                let name = prefix + "-shared-alt-" + depth;
+                let value = depth === 0
+                    ? "17 43 71"
+                    : "var(" + prefix + "-shared-alt-" + (depth - 1) + ")";
+                declarations.push(name + ": " + value + ";");
+            }
         }
         for(let index = 0; index < scenario.consumers; index++) {
             let branchName = prefix + "-branch-" + index;
@@ -208,13 +215,13 @@
             container.append(element);
         }
         let altDependencyName = scenario.topology === "shared"
-            ? prefix + "-shared-" + scenario.chainDepth
+            ? prefix + "-shared-alt-" + scenario.chainDepth
             : prefix + "-private-alt-" + scenario.chainDepth;
         if(scenario.topology === "disjoint") {
             for(let depth = 0; depth <= scenario.chainDepth; depth++) {
                 let name = prefix + "-private-alt-" + depth;
                 let value = depth === 0
-                    ? "31 63 95"
+                    ? "17 43 71"
                     : "var(" + prefix + "-private-alt-" + (depth - 1) + ")";
                 declarations.push(name + ": " + value + ";");
             }
@@ -278,7 +285,14 @@
                 let nextName = altTurn ? fixture.targetBranchName : fixture.altName;
                 altTurn = !altTurn;
                 let mutationStartedAt = Date.now();
-                fixture.targetRule.style.setProperty("color", "var(" + nextName + ")");
+                let targetStyle = fixture.targetRule.style;
+                let previousSourceCssText = targetStyle.cssText;
+                targetStyle.color = "var(" + nextName + ")";
+                let nextSourceCssText = targetStyle.cssText;
+                if(previousSourceCssText === nextSourceCssText) {
+                    throw new Error("Source CSSStyleDeclaration did not change for " +
+                        scenario.name + " sample " + (index + 1) + ".");
+                }
                 let changed = await waitUntil(() => {
                     let current = readOutputValues(fixture.selectors).get(fixture.selectors[0]);
                     return containsAlias(current) && current !== previousTargetValue
@@ -310,6 +324,8 @@
                     outputSettledAt: Date.now(),
                     previousTargetValue,
                     nextTargetValue: changed,
+                    previousSourceCssText,
+                    nextSourceCssText,
                     targetOutputChanged: changed !== previousTargetValue,
                     expectedFixtureReuseMinimum: expectedReuseMinimum,
                     fixtureDefinitionRefVisitEstimateMinimum:
