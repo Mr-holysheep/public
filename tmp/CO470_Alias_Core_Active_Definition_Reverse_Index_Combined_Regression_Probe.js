@@ -57,8 +57,8 @@
     let style467A = document.createElement("style");
     let style467B = document.createElement("style");
     let fixture467 = document.createElement("div");
-    let style469 = document.createElement("style");
-    let fixture469 = document.createElement("div");
+    let style470 = document.createElement("style");
+    let fixture470 = document.createElement("div");
     let colorConsumer467 = document.createElement("div");
     let backgroundConsumer467 = document.createElement("div");
     let cleaned = false;
@@ -68,10 +68,10 @@
         style466.remove();
         style467A.remove();
         style467B.remove();
-        style469.remove();
+        style470.remove();
         fixture466.remove();
         fixture467.remove();
-        fixture469.remove();
+        fixture470.remove();
     };
     let previous = globalThis.__LDM_CO466_CO467_CO470_COMBINED_PROBE__;
     if(typeof previous?.cleanup === "function") previous.cleanup();
@@ -509,53 +509,53 @@
 
         report.stage = "CO470-phase-local-closure-overlap";
         try {
-            let selectors469 = [
-                ".co469-" + suffix + "-left-color",
-                ".co469-" + suffix + "-right-color",
-                ".co469-" + suffix + "-left-background",
-                ".co469-" + suffix + "-right-background"
+            let selectors470 = [
+                ".co470-" + suffix + "-left-color",
+                ".co470-" + suffix + "-right-color",
+                ".co470-" + suffix + "-left-background",
+                ".co470-" + suffix + "-right-background"
             ];
-            let colorLeft469 = document.createElement("div");
-            let colorRight469 = document.createElement("div");
-            let backgroundLeft469 = document.createElement("div");
-            let backgroundRight469 = document.createElement("div");
-            style469.id = "co469-closure-overlap-" + suffix;
-            style469.textContent = [
-                ":root { --co469-shared-color-" + suffix + ": 31 63 95; " +
-                    "--co469-left-color-" + suffix + ": rgb(var(--co469-shared-color-" + suffix + ")); " +
-                    "--co469-right-color-" + suffix + ": rgb(var(--co469-shared-color-" + suffix + ")); " +
-                    "--co469-shared-background-" + suffix + ": 70 90 110; " +
-                    "--co469-left-background-" + suffix + ": rgb(var(--co469-shared-background-" + suffix + ")); " +
-                    "--co469-right-background-" + suffix + ": rgb(var(--co469-shared-background-" + suffix + ")); }",
-                selectors469[0] + " { color: var(--co469-left-color-" + suffix + "); }",
-                selectors469[1] + " { color: var(--co469-right-color-" + suffix + "); }",
-                selectors469[2] + " { background-color: var(--co469-left-background-" + suffix + "); }",
-                selectors469[3] + " { background-color: var(--co469-right-background-" + suffix + "); }"
+            let colorLeft470 = document.createElement("div");
+            let colorRight470 = document.createElement("div");
+            let backgroundLeft470 = document.createElement("div");
+            let backgroundRight470 = document.createElement("div");
+            style470.id = "co470-closure-overlap-" + suffix;
+            style470.textContent = [
+                ":root { --co470-shared-color-" + suffix + ": 31 63 95; " +
+                    "--co470-left-color-" + suffix + ": rgb(var(--co470-shared-color-" + suffix + ")); " +
+                    "--co470-right-color-" + suffix + ": rgb(var(--co470-shared-color-" + suffix + ")); " +
+                    "--co470-shared-background-" + suffix + ": 70 90 110; " +
+                    "--co470-left-background-" + suffix + ": rgb(var(--co470-shared-background-" + suffix + ")); " +
+                    "--co470-right-background-" + suffix + ": rgb(var(--co470-shared-background-" + suffix + ")); }",
+                selectors470[0] + " { color: var(--co470-left-color-" + suffix + "); }",
+                selectors470[1] + " { color: var(--co470-right-color-" + suffix + "); }",
+                selectors470[2] + " { background-color: var(--co470-left-background-" + suffix + "); }",
+                selectors470[3] + " { background-color: var(--co470-right-background-" + suffix + "); }"
             ].join("\n");
-            colorLeft469.className = selectors469[0].slice(1);
-            colorRight469.className = selectors469[1].slice(1);
-            backgroundLeft469.className = selectors469[2].slice(1);
-            backgroundRight469.className = selectors469[3].slice(1);
-            fixture469.id = "co469-fixture-" + suffix;
-            fixture469.append(colorLeft469, colorRight469, backgroundLeft469, backgroundRight469);
-            document.head.append(style469);
-            document.body.append(fixture469);
-            if(!style469.sheet || style469.sheet.cssRules.length !== 5) {
+            colorLeft470.className = selectors470[0].slice(1);
+            colorRight470.className = selectors470[1].slice(1);
+            backgroundLeft470.className = selectors470[2].slice(1);
+            backgroundRight470.className = selectors470[3].slice(1);
+            fixture470.id = "co470-fixture-" + suffix;
+            fixture470.append(colorLeft470, colorRight470, backgroundLeft470, backgroundRight470);
+            document.head.append(style470);
+            document.body.append(fixture470);
+            if(!style470.sheet || style470.sheet.cssRules.length !== 5) {
                 throw new Error("CO470 fixture did not create the expected five stylesheet rules.");
             }
-            let settled469 = await waitUntilStable(() => {
-                let output = getOutputSnapshot(selectors469);
-                let rules = selectors469.map(selector => readRule(output, selector));
+            let settled470 = await waitUntilStable(() => {
+                let output = getOutputSnapshot(selectors470);
+                let rules = selectors470.map(selector => readRule(output, selector));
                 if(!rules.every(rule => !!rule) ||
                     !containsAlias(rules[0].color) ||
                     !containsAlias(rules[1].color) ||
                     !containsAlias(rules[2].backgroundColor) ||
                     !containsAlias(rules[3].backgroundColor)) return null;
                 let computed = {
-                    leftColor: getComputedStyle(colorLeft469).color,
-                    rightColor: getComputedStyle(colorRight469).color,
-                    leftBackground: getComputedStyle(backgroundLeft469).backgroundColor,
-                    rightBackground: getComputedStyle(backgroundRight469).backgroundColor
+                    leftColor: getComputedStyle(colorLeft470).color,
+                    rightColor: getComputedStyle(colorRight470).color,
+                    leftBackground: getComputedStyle(backgroundLeft470).backgroundColor,
+                    rightBackground: getComputedStyle(backgroundRight470).backgroundColor
                 };
                 if(!Object.values(computed).every(value => typeof value === "string" && value.length > 0)) {
                     return null;
@@ -569,25 +569,25 @@
                     computed
                 };
             }, 3000, 220);
-            if(!settled469) throw new Error("CO470 overlapping Definition Closure consumers did not settle.");
+            if(!settled470) throw new Error("CO470 overlapping Definition Closure consumers did not settle.");
             report.sections.CO470.output = {
-                colorLeft: settled469.rules[0].color,
-                colorRight: settled469.rules[1].color,
-                backgroundLeft: settled469.rules[2].backgroundColor,
-                backgroundRight: settled469.rules[3].backgroundColor
+                colorLeft: settled470.rules[0].color,
+                colorRight: settled470.rules[1].color,
+                backgroundLeft: settled470.rules[2].backgroundColor,
+                backgroundRight: settled470.rules[3].backgroundColor
             };
-            report.sections.CO470.computed = settled469.computed;
+            report.sections.CO470.computed = settled470.computed;
             report.sections.CO470.checks.distinctColorStartsShareComputedDependency =
-                normalizeColor(settled469.computed.leftColor) ===
-                normalizeColor(settled469.computed.rightColor);
+                normalizeColor(settled470.computed.leftColor) ===
+                normalizeColor(settled470.computed.rightColor);
             report.sections.CO470.checks.distinctNonColorStartsShareComputedDependency =
-                normalizeColor(settled469.computed.leftBackground) ===
-                normalizeColor(settled469.computed.rightBackground);
+                normalizeColor(settled470.computed.leftBackground) ===
+                normalizeColor(settled470.computed.rightBackground);
             report.sections.CO470.checks.allColorAndNonColorUseSitesRemainAliased =
-                containsAlias(settled469.rules[0].color) &&
-                containsAlias(settled469.rules[1].color) &&
-                containsAlias(settled469.rules[2].backgroundColor) &&
-                containsAlias(settled469.rules[3].backgroundColor);
+                containsAlias(settled470.rules[0].color) &&
+                containsAlias(settled470.rules[1].color) &&
+                containsAlias(settled470.rules[2].backgroundColor) &&
+                containsAlias(settled470.rules[3].backgroundColor);
             report.sections.CO470.pass =
                 Object.values(report.sections.CO470.checks).every(value => value === true);
         } catch(error) {
