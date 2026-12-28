@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CO479 Alias Definition Metadata Reuse Performance Simulation</title>
+<style>
+:root { color-scheme: dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #111827; color: #e5e7eb; }
+body { max-width: 1040px; margin: 0 auto; padding: 32px 22px 56px; }
+h1 { font-size: 25px; margin: 0 0 8px; }
+p { color: #aeb9cb; line-height: 1.65; }
+.panel { background: #1b2638; border: 1px solid #334155; border-radius: 12px; padding: 18px; margin: 18px 0; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button { border: 0; border-radius: 8px; padding: 11px 16px; font-weight: 650; cursor: pointer; color: #0b1220; background: #b9d7ff; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.secondary { background: #35445b; color: #e5e7eb; }
+#status { font-weight: 650; }
+#status[data-state="ready"] { color: #86efac; }
+#status[data-state="error"] { color: #fca5a5; }
+#status[data-state="running"] { color: #fcd34d; }
+.muted { color: #91a0b7; font-size: 13px; }
+code { color: #c4b5fd; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+th, td { text-align: left; border-bottom: 1px solid #334155; padding: 9px 8px; }
+th { color: #aeb9cb; font-weight: 600; }
+pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; max-height: 320px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fixture { position: absolute; left: -100000px; top: 0; }
+</style>
+</head>
+<body>
+<h1>CO479 Alias Definition Metadata Reuse</h1>
+<p>同一頁面、同一組 CSS workload，分別用 CO478R1 與 CO479 執行。這個頁面只負責建立 fixture、觸發 CSSOM mutation、確認 LDM Output 有更新，以及留下 Performance 時間標記。</p>
+
+<section class="panel">
+  <div id="status" data-state="running">正在建立測試 Fixture…</div>
+  <p id="builds" class="muted">Content Build：讀取中　／　MAIN Build：讀取中</p>
+  <p id="config" class="muted">工作負載：4／32 Use-sites；8／18 層 Definition chain；2 warm-up + 7 measured。</p>
+  <div class="row">
+    <button id="run" disabled>執行完整測試</button>
+    <button id="download" class="secondary" disabled>下載結果 JSON</button>
+    <button id="copy" class="secondary" disabled>複製結果 JSON</button>
+  </div>
+  <p class="muted">請在 DevTools → Performance 開始錄製後，再按「執行完整測試」。完成後停止錄製。每個 sample 都會留下 CO479-SIM 時間標記。</p>
+</section>
+
+<section class="panel">
+  <strong>測試結果</strong>
+  <table>
+    <thead><tr><th>Scenario</th><th>有效樣本</th><th>Median 首次 Output 更新</th><th>Median 完成延遲</th><th>狀態</th></tr></thead>
+    <tbody id="results"><tr><td colspan="5" class="muted">等待 Fixture 初始化</td></tr></tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <strong>執行紀錄</strong>
+  <pre id="log">初始化中…</pre>
+</section>
+
+<script>
+(() => {
+    let scenarios = [
+        { name: "small-shared", consumers: 4, chainDepth: 8, topology: "shared" },
+        { name: "large-shared", consumers: 32, chainDepth: 18, topology: "shared" },
+        { name: "large-disjoint", consumers: 32, chainDepth: 18, topology: "disjoint" }
+    ];
+    let warmupRounds = 2;
+    let measuredRounds = 7;
+    let timeoutMs = 3000;
+    let suffix = Date.now().toString(36);
+    let fixtures = [];
+    let runReport = null;
+    let nextMutationUsesAlt = true;
+    let busy = false;
+    let $status = document.getElementById("status");
+    let $builds = document.getElementById("builds");
+    let $run = document.getElementById("run");
+    let $download = document.getElementById("download");
+    let $copy = document.getElementById("copy");
+    let $results = document.getElementById("results");
+    let $log = document.getElementById("log");
+
+    let log = message => {
+        let time = new Date().toLocaleTimeString();
+        $log.textContent += "\n[" + time + "] " + message;
+        $log.scrollTop = $log.scrollHeight;
+    };
+    let setStatus = (message, state) => {
+        $status.textContent = message;
+        $status.dataset.state = state;
+    };
+    let waitUntil = async (callback, timeout = timeoutMs, interval = 20) => {
+        let deadline = Date.now() + Math.min(Math.max(timeout, 0), timeoutMs);
+        while(Date.now() <= deadline) {
+            let value = callback();
+            if(value) return value;
+            await new Promise(resolve => setTimeout(resolve, interval));
+        }
+        return null;
+    };
+    let waitUntilStable = async (callback, timeout = timeoutMs, quietMs = 180) => {
+        let deadline = Date.now() + Math.min(Math.max(timeout, 0), timeoutMs);
+        let previous = null;
+        let stableSince = 0;
+        while(Date.now() <= deadline) {
+            let current = callback();
+            if(!current) {
+                previous = null;
+                stableSince = 0;
+            } else if(previous && current.signature === previous.signature) {
+                if(Date.now() - stableSince >= quietMs) return current;
+            } else {
+                previous = current;
+                stableSince = Date.now();
+            }
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        return null;
+    };
+    let queryBuildId = async (queryEventName, responseEventName, requestId) => {
+        let response = null;
+        let handler = event => {
+            if(event.target !== window || event.currentTarget !== window || typeof event.detail !== "string") return;
+            let payload;
+            try { payload = JSON.parse(event.detail); } catch(error) { return; }
+            if(payload?.requestId === requestId) response = payload;
+        };
+        window.addEventListener(responseEventName, handler);
+        window.dispatchEvent(new CustomEvent(queryEventName, { detail: requestId, bubbles: false, composed: false }));
+        let result = await waitUntil(() => response, 1000);
+        window.removeEventListener(responseEventName, handler);
+        return result;
+    };
+    let requestDocumentMappingSync = async requestId => {
+        let response = null;
+        let handler = event => {
+            if(event.target !== window || event.currentTarget !== window || event.bubbles !== false || event.composed !== false || typeof event.detail !== "string") return;
+            let payload;
+            try { payload = JSON.parse(event.detail); } catch(error) { return; }
+            if(payload?.channel === "ldm-document-sheet-map-v1" && payload.type === "document-map-committed" && payload.requestId === requestId) response = payload;
+        };
+        window.addEventListener("ldm-document-sheet-map-v1-event", handler);
+        window.dispatchEvent(new CustomEvent("ldm-document-sheet-map-v1-event", {
+            detail: JSON.stringify({
+                channel: "ldm-document-sheet-map-v1",
+                protocol: 1,
+                type: "document-map-start-request",
+                requestId
+            }),
+            bubbles: false,
+            composed: false
+        }));
+        let result = await waitUntil(() => response, timeoutMs, 20);
+        window.removeEventListener("ldm-document-sheet-map-v1-event", handler);
+        return result;
+    };
+    let collectRules = (rules, output = []) => {
+        for(let rule of Array.from(rules || [])) {
+            output.push(rule);
+            let nested = null;
+            try { nested = rule.cssRules || null; } catch(error) {}
+            if(nested?.length) collectRules(nested, output);
+        }
+        return output;
+    };
+    let getOutputSheets = () => {
+        let result = [];
+        let seen = new Set();
+        let candidates = [];
+        try { candidates.push(...Array.from(document.styleSheets || [])); } catch(error) {}
+        try { candidates.push(...Array.from(document.adoptedStyleSheets || [])); } catch(error) {}
+        for(let sheet of candidates) {
+            if(seen.has(sheet)) continue;
+            seen.add(sheet);
+            try {
+                let marker = sheet.cssRules?.[0]?.style?.getPropertyValue("--ldm-output-sheet-marker")?.trim() || "";
+                if(marker.startsWith("ldm-output-sheet-v1-")) result.push(sheet);
+            } catch(error) {}
+        }
+        return result;
+    };
+    let readOutputSnapshotSignature = () => {
+        let snapshots = [];
+        for(let sheet of getOutputSheets()) {
+            let marker = "";
+            let rules = [];
+            try {
+                marker = sheet.cssRules?.[0]?.style?.getPropertyValue("--ldm-output-sheet-marker")?.trim() || "";
+                rules = collectRules(sheet.cssRules || []);
+            } catch(error) {}
+            snapshots.push(marker + "\n" + rules.map(rule => rule.cssText || "").join("\n"));
+        }
+        return snapshots.sort().join("\n---\n");
+    };
+    let readOutputValues = selectors => {
+        let values = new Map(selectors.map(selector => [selector, ""]));
+        for(let sheet of getOutputSheets()) {
+            let rules = [];
+            try { rules = collectRules(sheet.cssRules || []); } catch(error) {}
+            for(let rule of rules) {
+                if(values.has(rule?.selectorText) && rule?.style) {
+                    values.set(rule.selectorText, rule.style.getPropertyValue("color").trim());
+                }
+            }
+        }
+        return values;
+    };
+    let readComputedColors = fixture => fixture.selectors.map(selector => {
+        let element = fixture.container.querySelector(selector);
+        return element ? getComputedStyle(element).color : null;
+    });
+    let containsAlias = value => typeof value === "string" && /--ldm-[a-z0-9]+(?:-nc)?-v[1-9][0-9]*/i.test(value);
+    let sameValues = (left, right) => left.length === right.length && left.every((value, index) => value === right[index]);
+    let median = values => {
+        let sorted = values.slice().sort((a, b) => a - b);
+        if(!sorted.length) return null;
+        let middle = Math.floor(sorted.length / 2);
+        return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    };
+    let buildScenarioFixture = scenario => {
+        let style = document.createElement("style");
+        let container = document.createElement("div");
+        let declarations = [];
+        let rules = [];
+        let selectors = [];
+        let branchNames = [];
+        let altName = "--co479-sim-" + suffix + "-" + scenario.name + "-branch-alt";
+        let prefix = "--co479-sim-" + suffix + "-" + scenario.name;
+        if(scenario.topology === "shared") {
+            for(let depth = 0; depth <= scenario.chainDepth; depth++) {
+                let name = prefix + "-shared-" + depth;
+                let value = depth === 0 ? "31 63 95" : "var(" + prefix + "-shared-" + (depth - 1) + ")";
+                declarations.push(name + ": " + value + ";");
+            }
+            for(let depth = 0; depth <= scenario.chainDepth; depth++) {
+                let name = prefix + "-shared-alt-" + depth;
+                let value = depth === 0 ? "17 43 71" : "var(" + prefix + "-shared-alt-" + (depth - 1) + ")";
+                declarations.push(name + ": " + value + ";");
+            }
+        }
+        for(let index = 0; index < scenario.consumers; index++) {
+            let branchName = prefix + "-branch-" + index;
+            branchNames.push(branchName);
+            let dependencyName = scenario.topology === "shared"
+                ? prefix + "-shared-" + scenario.chainDepth
+                : prefix + "-private-" + index + "-" + scenario.chainDepth;
+            if(scenario.topology === "disjoint") {
+                for(let depth = 0; depth <= scenario.chainDepth; depth++) {
+                    let name = prefix + "-private-" + index + "-" + depth;
+                    let value = depth === 0 ? "31 63 95" : "var(" + prefix + "-private-" + index + "-" + (depth - 1) + ")";
+                    declarations.push(name + ": " + value + ";");
+                }
+            }
+            declarations.push(branchName + ": rgb(var(" + dependencyName + "));");
+            let selector = ".co479-sim-" + suffix + "-" + scenario.name + "-consumer-" + index;
+            selectors.push(selector);
+            rules.push(selector + " { color: var(" + branchName + "); }");
+            let element = document.createElement("div");
+            element.className = selector.slice(1);
+            element.textContent = scenario.name + " consumer " + index;
+            container.append(element);
+        }
+        let altDependencyName = scenario.topology === "shared"
+            ? prefix + "-shared-alt-" + scenario.chainDepth
+            : prefix + "-private-alt-" + scenario.chainDepth;
+        if(scenario.topology === "disjoint") {
+            for(let depth = 0; depth <= scenario.chainDepth; depth++) {
+                let name = prefix + "-private-alt-" + depth;
+                let value = depth === 0 ? "17 43 71" : "var(" + prefix + "-private-alt-" + (depth - 1) + ")";
+                declarations.push(name + ": " + value + ";");
+            }
+        }
+        declarations.push(altName + ": rgb(var(" + altDependencyName + "));");
+        style.id = "co479-sim-style-" + suffix + "-" + scenario.name;
+        style.textContent = ":root { " + declarations.join(" ") + " }\n" + rules.join("\n");
+        container.id = "co479-sim-fixture-" + suffix + "-" + scenario.name;
+        container.className = "fixture";
+        document.head.append(style);
+        document.body.append(container);
+        let targetRule = Array.from(style.sheet?.cssRules || []).find(rule => rule?.selectorText === selectors[0]) || null;
+        return {
+            style,
+            container,
+            selectors,
+            targetRule,
+            targetBranchName: branchNames[0],
+            altName,
+            scenario
+        };
+    };
+    let updateResultsTable = rows => {
+        $results.replaceChildren();
+        for(let row of rows) {
+            let tr = document.createElement("tr");
+            let values = [
+                row.name,
+                row.validSampleCount + "/" + (warmupRounds + measuredRounds),
+                row.medianFirstOutputMs === null ? "n/a" : row.medianFirstOutputMs.toFixed(2) + " ms",
+                row.medianSettledMs === null ? "n/a" : row.medianSettledMs.toFixed(2) + " ms",
+                row.pass ? "PASS" : "FAIL"
+            ];
+            for(let value of values) {
+                let td = document.createElement("td");
+                td.textContent = value;
+                tr.append(td);
+            }
+            $results.append(tr);
+        }
+    };
+    let waitForOutputChange = async (fixture, previousSignature, previousColors) => {
+        let startedAt = performance.now();
+        let firstChangeAt = null;
+        let lastSignature = previousSignature;
+        let lastColors = previousColors;
+        let stableFrames = 0;
+        while(performance.now() - startedAt <= timeoutMs) {
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            let signature = readOutputSnapshotSignature();
+            let colors = readComputedColors(fixture);
+            if(firstChangeAt === null) {
+                if(signature !== previousSignature && colors[0] !== previousColors[0] && sameValues(colors.slice(1), previousColors.slice(1))) {
+                    firstChangeAt = performance.now();
+                    lastSignature = signature;
+                    lastColors = colors;
+                }
+            } else if(signature === lastSignature && sameValues(colors, lastColors)) {
+                stableFrames++;
+                if(stableFrames >= 3) {
+                    return {
+                        signature,
+                        colors,
+                        mutationToFirstOutputMs: firstChangeAt - startedAt,
+                        mutationToSettledMs: performance.now() - startedAt
+                    };
+                }
+            } else {
+                stableFrames = 0;
+                lastSignature = signature;
+                lastColors = colors;
+            }
+        }
+        return null;
+    };
+    let initialize = async () => {
+        $log.textContent = "開始建立三組 Alias Definition fixture。";
+        let buildRequestId = "CO479-SIM-BUILD-" + suffix;
+        let handshakes = await Promise.all([
+            queryBuildId("ldm-content-build-id-query-v1-event", "ldm-content-build-id-response-v1-event", buildRequestId),
+            queryBuildId("ldm-main-build-id-query-v1-event", "ldm-main-build-id-response-v1-event", buildRequestId)
+        ]);
+        let contentBuild = handshakes[0]?.buildId || "未取得";
+        let mainBuild = handshakes[1]?.buildId || "未取得";
+        $builds.textContent = "Content Build：" + contentBuild + "　／　MAIN Build：" + mainBuild;
+        for(let scenario of scenarios) {
+            let fixture = buildScenarioFixture(scenario);
+            fixtures.push(fixture);
+            if(!fixture.style.sheet || !fixture.targetRule) throw new Error("Fixture CSSRule 建立失敗：" + scenario.name);
+            let mappingRequestId = "CO479-SIM-MAP-" + suffix + "-" + scenario.name;
+            let mapping = await requestDocumentMappingSync(mappingRequestId);
+            if(mapping?.ok !== true) throw new Error("Document Sheet Mapping 未完成：" + scenario.name);
+            fixture.mappingRevision = mapping.snapshotRevision ?? null;
+            let initial = await waitUntilStable(() => {
+                let output = readOutputValues(fixture.selectors);
+                if(!fixture.selectors.every(selector => containsAlias(output.get(selector)))) return null;
+                return { signature: fixture.selectors.map(selector => output.get(selector)).join("|") };
+            }, timeoutMs, 180);
+            if(!initial) throw new Error("LDM Initial Output 未穩定：" + scenario.name);
+            log(scenario.name + " ready；Document Mapping revision=" + fixture.mappingRevision);
+        }
+        runReport = {
+            test: "CO479 Alias Definition Metadata Reuse Performance Simulation",
+            pageRunId: suffix,
+            build: { content: contentBuild, main: mainBuild },
+            method: {
+                warmupRounds,
+                measuredRounds,
+                timeoutMs,
+                scenarios
+            },
+            startedAt: null,
+            finishedAt: null,
+            pass: null,
+            results: [],
+            note: "No dirty-batch or lifecycle collector is used. A sample is accepted only when LDM Output stylesheet signature and the target computed color change, while other consumer computed colors remain unchanged."
+        };
+        setStatus("Fixture 已就緒，可以開始錄製", "ready");
+        $run.disabled = false;
+        log("所有 Fixture 已建立；現在開始 DevTools Performance 錄製，再按執行。");
+    };
+    let runScenario = async fixture => {
+        let scenario = fixture.scenario;
+        let result = {
+            name: scenario.name,
+            topology: scenario.topology,
+            consumers: scenario.consumers,
+            chainDepth: scenario.chainDepth,
+            warmupRounds,
+            measuredRounds,
+            mappingRevision: fixture.mappingRevision,
+            samples: [],
+            validSampleCount: 0,
+            medianFirstOutputMs: null,
+            medianSettledMs: null,
+            pass: false,
+            error: null
+        };
+        try {
+            let previousOutput = readOutputValues(fixture.selectors);
+            if(!fixture.selectors.every(selector => containsAlias(previousOutput.get(selector)))) throw new Error("Initial Alias Output missing.");
+            let previousSignature = readOutputSnapshotSignature();
+            let previousColors = readComputedColors(fixture);
+            for(let index = 0; index < warmupRounds + measuredRounds; index++) {
+                let nextName = nextMutationUsesAlt ? fixture.altName : fixture.targetBranchName;
+                nextMutationUsesAlt = !nextMutationUsesAlt;
+                let label = "CO479-SIM " + scenario.name + " sample-" + (index + 1);
+                let mutationMark = label + " mutation-start";
+                let setterEndMark = label + " setter-return";
+                let outputEndMark = label + " output-settled";
+                performance.mark(mutationMark);
+                let setterStartedAt = performance.now();
+                fixture.targetRule.style.color = "var(" + nextName + ")";
+                let setterDurationMs = performance.now() - setterStartedAt;
+                performance.mark(setterEndMark);
+                performance.measure(label + " setter", mutationMark, setterEndMark);
+                let changed = await waitForOutputChange(fixture, previousSignature, previousColors);
+                if(!changed) throw new Error("3 秒內未觀察到 LDM Output 與目標 computed color 更新，sample " + (index + 1));
+                performance.mark(outputEndMark);
+                performance.measure(label + " mutation-to-output", mutationMark, outputEndMark);
+                let outputValues = readOutputValues(fixture.selectors);
+                if(!fixture.selectors.every(selector => containsAlias(outputValues.get(selector)))) throw new Error("Output Alias integrity failed.");
+                let sample = {
+                    round: index + 1,
+                    kind: index < warmupRounds ? "warmup" : "measured",
+                    setterDurationMs,
+                    mutationToFirstOutputMs: changed.mutationToFirstOutputMs,
+                    mutationToSettledMs: changed.mutationToSettledMs,
+                    previousComputedColors: previousColors,
+                    nextComputedColors: changed.colors,
+                    targetColorChanged: previousColors[0] !== changed.colors[0],
+                    untouchedConsumersPreserved: sameValues(previousColors.slice(1), changed.colors.slice(1)),
+                    outputIntegrity: true
+                };
+                if(!sample.targetColorChanged || !sample.untouchedConsumersPreserved) throw new Error("Computed color isolation check failed.");
+                result.samples.push(sample);
+                result.validSampleCount++;
+                previousSignature = changed.signature;
+                previousColors = changed.colors;
+                log(scenario.name + " sample " + (index + 1) + "/" + (warmupRounds + measuredRounds) + " " + sample.kind + "；first output=" + sample.mutationToFirstOutputMs.toFixed(2) + " ms");
+            }
+            let measured = result.samples.filter(sample => sample.kind === "measured");
+            result.medianFirstOutputMs = median(measured.map(sample => sample.mutationToFirstOutputMs));
+            result.medianSettledMs = median(measured.map(sample => sample.mutationToSettledMs));
+            result.pass = result.validSampleCount === warmupRounds + measuredRounds && measured.length === measuredRounds;
+        } catch(error) {
+            result.error = String(error?.stack || error);
+        }
+        return result;
+    };
+    let setReportButtons = enabled => {
+        $download.disabled = !enabled;
+        $copy.disabled = !enabled;
+    };
+    let run = async () => {
+        if(busy || !runReport) return;
+        busy = true;
+        $run.disabled = true;
+        setReportButtons(false);
+        setStatus("測試執行中…", "running");
+        runReport.startedAt = new Date().toISOString();
+        runReport.results = [];
+        performance.mark("CO479-SIM full-run-start");
+        for(let fixture of fixtures) {
+            let result = await runScenario(fixture);
+            runReport.results.push(result);
+            updateResultsTable(runReport.results);
+            if(!result.pass) {
+                runReport.error = result.error;
+                break;
+            }
+        }
+        performance.mark("CO479-SIM full-run-end");
+        performance.measure("CO479-SIM full-run", "CO479-SIM full-run-start", "CO479-SIM full-run-end");
+        runReport.finishedAt = new Date().toISOString();
+        runReport.pass = runReport.results.length === scenarios.length && runReport.results.every(result => result.pass);
+        window.__LDM_CO479_SIM_REPORT__ = runReport;
+        setStatus(runReport.pass ? "完整測試 PASS" : "測試未完成，請看錯誤紀錄", runReport.pass ? "ready" : "error");
+        $run.disabled = false;
+        setReportButtons(true);
+        busy = false;
+        log(runReport.pass ? "三組 workload 全部完成。" : "測試中止：" + runReport.error);
+    };
+    $run.addEventListener("click", run);
+    $download.addEventListener("click", () => {
+        if(!runReport) return;
+        let blob = new Blob([JSON.stringify(runReport, null, 2)], { type: "application/json" });
+        let url = URL.createObjectURL(blob);
+        let anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = "CO479-SIM-" + suffix + ".json";
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    $copy.addEventListener("click", async () => {
+        if(!runReport) return;
+        try {
+            await navigator.clipboard.writeText(JSON.stringify(runReport, null, 2));
+            log("結果 JSON 已複製。");
+        } catch(error) {
+            log("剪貼簿寫入失敗：" + String(error));
+        }
+    });
+    initialize().catch(error => {
+        setStatus("初始化失敗", "error");
+        log(String(error?.stack || error));
+    });
+})();
+</script>
+</body>
+</html>
