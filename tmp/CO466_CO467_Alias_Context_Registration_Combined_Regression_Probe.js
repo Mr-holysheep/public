@@ -353,12 +353,7 @@
             document.body.append(fixture467);
             if(!style467A.sheet || !style467B.sheet ||
                 style467A.sheet.cssRules.length !== 5 ||
-                style467B.sheet.cssRules.length !== 2 ||
-                ![...style467A.sheet.cssRules, ...style467B.sheet.cssRules].every((rule, index) =>
-                    index < 2 || index === 5 || rule.constructor?.name !== "CSSPropertyRule"
-                        ? true
-                        : rule.constructor?.name === "CSSPropertyRule"
-                )) {
+                style467B.sheet.cssRules.length !== 2) {
                 throw new Error("CO467 fixture did not create the expected two @property registrations in each sheet.");
             }
             let mediaFalse = window.matchMedia("not all").matches === false &&
@@ -451,14 +446,16 @@
 
             document.head.append(style467A);
             touchSheet();
-            let reorderedAAfterB = sheetOrder().a > sheetOrder().b;
+            let orderAfterMoveAAfterB = sheetOrder();
+            let reorderedAAfterB = orderAfterMoveAAfterB.a > orderAfterMoveAAfterB.b;
             report.sections.CO467.checks.laterSourceSheetRegistrationWins =
                 reorderedAAfterB &&
                 await waitForState467("A moved after B: A universal registration selected", true);
 
             document.head.insertBefore(style467A, style467B);
             touchSheet();
-            let reorderedBBeforeA = sheetOrder().a < sheetOrder().b;
+            let finalOrder = sheetOrder();
+            let reorderedBBeforeA = finalOrder.a < finalOrder.b;
             report.sections.CO467.checks.registrationOrderWatchTracksReverseOrder =
                 reorderedBBeforeA &&
                 await waitForState467("A moved before B: B restrictive registration selected", false);
@@ -467,10 +464,11 @@
                 report.sections.CO467.states.length === 6 &&
                 report.sections.CO467.states.every(item => item.computedValid);
             report.sections.CO467.order = {
-                afterMoveAAfterB: sheetOrder(),
+                afterMoveAAfterB: orderAfterMoveAAfterB,
+                finalOrder,
                 finalAIsBeforeB: reorderedBBeforeA,
                 mediaFalse: mediaFalse,
-                disabledStateObserved: style467B.sheet.disabled === false
+                enabledAfterRestore: style467B.sheet.disabled === false
             };
             report.sections.CO467.pass =
                 Object.values(report.sections.CO467.checks).every(value => value === true);
