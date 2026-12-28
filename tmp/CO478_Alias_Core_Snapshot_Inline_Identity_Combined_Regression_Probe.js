@@ -846,15 +846,32 @@
 
             detachedDefinition478.remove();
             detachedStyle478.textContent += "\n/* CO478 detached-source refresh */";
+            let detachedDiagnostic478 = null;
             let detachedExcluded478 = await waitUntilStable(() => {
-                let rule = readRule(getOutputSnapshot([detachedSelector478]), detachedSelector478);
+                let output = getOutputSnapshot([detachedSelector478]);
+                let rules = output.rulesBySelector[detachedSelector478] || [];
+                let rule = rules[0] || null;
+                detachedDiagnostic478 = {
+                    definitionConnected: detachedDefinition478.isConnected,
+                    rules: rules.map(item => ({
+                        color: item.color,
+                        cssText: item.cssText
+                    })),
+                    consumerComputedColor: getComputedStyle(detachedConsumer478).color,
+                    sourceStyleText: detachedStyle478.textContent
+                };
                 if(!rule || containsAlias(rule.color) || !rule.color.includes(detachedColorName478)) return null;
                 return {
-                    signature: rule.color,
-                    color: rule.color
+                    signature: JSON.stringify(rules.map(item => item.cssText)),
+                    color: rule.color,
+                    rules: detachedDiagnostic478.rules
                 };
             }, 3000, 220);
             if(!detachedExcluded478) {
+                report.sections.CO478.output = {
+                    detachedUseSiteBeforeDetach: initialReady478.detachedRule.color,
+                    detachedUseSiteAfterDetach: detachedDiagnostic478
+                };
                 throw new Error("CO478 detached Inline definition remained visible to the connected use-site.");
             }
 
