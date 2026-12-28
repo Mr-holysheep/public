@@ -126,31 +126,8 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
         };
         window.addEventListener(responseEventName, handler);
         window.dispatchEvent(new CustomEvent(queryEventName, { detail: requestId, bubbles: false, composed: false }));
-        let result = await waitUntil(() => response, 1000);
-        window.removeEventListener(responseEventName, handler);
-        return result;
-    };
-    let requestDocumentMappingSync = async requestId => {
-        let response = null;
-        let handler = event => {
-            if(event.target !== window || event.currentTarget !== window || event.bubbles !== false || event.composed !== false || typeof event.detail !== "string") return;
-            let payload;
-            try { payload = JSON.parse(event.detail); } catch(error) { return; }
-            if(payload?.channel === "ldm-document-sheet-map-v1" && payload.type === "document-map-committed" && payload.requestId === requestId) response = payload;
-        };
-        window.addEventListener("ldm-document-sheet-map-v1-event", handler);
-        window.dispatchEvent(new CustomEvent("ldm-document-sheet-map-v1-event", {
-            detail: JSON.stringify({
-                channel: "ldm-document-sheet-map-v1",
-                protocol: 1,
-                type: "document-map-start-request",
-                requestId
-            }),
-            bubbles: false,
-            composed: false
-        }));
         let result = await waitUntil(() => response, timeoutMs, 20);
-        window.removeEventListener("ldm-document-sheet-map-v1-event", handler);
+        window.removeEventListener(responseEventName, handler);
         return result;
     };
     let collectRules = (rules, output = []) => {
@@ -178,18 +155,9 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
         }
         return result;
     };
-    let readOutputSnapshotSignature = () => {
-        let snapshots = [];
-        for(let sheet of getOutputSheets()) {
-            let marker = "";
-            let rules = [];
-            try {
-                marker = sheet.cssRules?.[0]?.style?.getPropertyValue("--ldm-output-sheet-marker")?.trim() || "";
-                rules = collectRules(sheet.cssRules || []);
-            } catch(error) {}
-            snapshots.push(marker + "\n" + rules.map(rule => rule.cssText || "").join("\n"));
-        }
-        return snapshots.sort().join("\n---\n");
+    let readOutputSnapshotSignature = selectors => {
+        let values = readOutputValues(selectors);
+        return selectors.map(selector => values.get(selector) || "").join("\n");
     };
     let readOutputValues = selectors => {
         let values = new Map(selectors.map(selector => [selector, ""]));
@@ -314,7 +282,7 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
         let stableFrames = 0;
         while(performance.now() - startedAt <= timeoutMs) {
             await new Promise(resolve => requestAnimationFrame(resolve));
-            let signature = readOutputSnapshotSignature();
+            let signature = readOutputSnapshotSignature(fixture.selectors);
             let colors = readComputedColors(fixture);
             if(firstChangeAt === null) {
                 if(signature !== previousSignature && colors[0] !== previousColors[0] && sameValues(colors.slice(1), previousColors.slice(1))) {
@@ -347,24 +315,39 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
             queryBuildId("ldm-content-build-id-query-v1-event", "ldm-content-build-id-response-v1-event", buildRequestId),
             queryBuildId("ldm-main-build-id-query-v1-event", "ldm-main-build-id-response-v1-event", buildRequestId)
         ]);
-        let contentBuild = handshakes[0]?.buildId || "未取得";
-        let mainBuild = handshakes[1]?.buildId || "未取得";
+        let contentBuild = handshakes[0]?.buildId || null;
+        let mainBuild = handshakes[1]?.buildId || null;
+        let allowedContentBuilds = new Set([
+            "LDM-CONTENT-20261228-CO478R1",
+            "LDM-CONTENT-20261228-CO479"
+        ]);
+        if(!contentBuild || !mainBuild ||
+            !allowedContentBuilds.has(contentBuild) ||
+            mainBuild !== "LDM-MAIN-20261227-MA31") {
+            let message = "Build handshake 不符合測試條件。\n預期 Content：CO478R1 或 CO479\n實際 Content：" + (contentBuild || "未取得") +
+                "\n預期 MAIN：MA31\n實際 MAIN：" + (mainBuild || "未取得") +
+                "\n請確認擴充功能已重新載入，並重新整理此測試頁。";
+            alert(message);
+            throw new Error(message);
+        }
         $builds.textContent = "Content Build：" + contentBuild + "　／　MAIN Build：" + mainBuild;
         for(let scenario of scenarios) {
             let fixture = buildScenarioFixture(scenario);
             fixtures.push(fixture);
             if(!fixture.style.sheet || !fixture.targetRule) throw new Error("Fixture CSSRule 建立失敗：" + scenario.name);
-            let mappingRequestId = "CO479-SIM-MAP-" + suffix + "-" + scenario.name;
-            let mapping = await requestDocumentMappingSync(mappingRequestId);
-            if(mapping?.ok !== true) throw new Error("Document Sheet Mapping 未完成：" + scenario.name);
-            fixture.mappingRevision = mapping.snapshotRevision ?? null;
             let initial = await waitUntilStable(() => {
                 let output = readOutputValues(fixture.selectors);
-                if(!fixture.selectors.every(selector => containsAlias(output.get(selector)))) return null;
-                return { signature: fixture.selectors.map(selector => output.get(selector)).join("|") };
+                let colors = readComputedColors(fixture);
+                if(!fixture.selectors.every(selector => containsAlias(output.get(selector))) ||
+                    !colors.every(color => typeof color === "string" && color)) return null;
+                return {
+                    signature: fixture.selectors.map(selector => output.get(selector)).join("|"),
+                    colors
+                };
             }, timeoutMs, 180);
-            if(!initial) throw new Error("LDM Initial Output 未穩定：" + scenario.name);
-            log(scenario.name + " ready；Document Mapping revision=" + fixture.mappingRevision);
+            if(!initial) throw new Error("LDM 未在 3 秒內完成 " + scenario.name + " 的 Initial Alias Output。");
+            fixture.mappingRevision = null;
+            log(scenario.name + " ready；已觀察到穩定 Alias Output（Document Mapping 由 LDM 自行管理）。");
         }
         runReport = {
             test: "CO479 Alias Definition Metadata Reuse Performance Simulation",
@@ -380,7 +363,7 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
             finishedAt: null,
             pass: null,
             results: [],
-            note: "No dirty-batch or lifecycle collector is used. A sample is accepted only when LDM Output stylesheet signature and the target computed color change, while other consumer computed colors remain unchanged."
+            note: "No forced Document Sheet Mapping request, dirty-batch collector, or lifecycle collector is used. A sample is accepted only when the fixture's Alias Output signature and the target computed color change, while other consumer computed colors remain unchanged. Mutations use CSSStyleDeclaration.setProperty()."
         };
         setStatus("Fixture 已就緒，可以開始錄製", "ready");
         $run.disabled = false;
@@ -406,7 +389,7 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
         try {
             let previousOutput = readOutputValues(fixture.selectors);
             if(!fixture.selectors.every(selector => containsAlias(previousOutput.get(selector)))) throw new Error("Initial Alias Output missing.");
-            let previousSignature = readOutputSnapshotSignature();
+            let previousSignature = readOutputSnapshotSignature(fixture.selectors);
             let previousColors = readComputedColors(fixture);
             for(let index = 0; index < warmupRounds + measuredRounds; index++) {
                 let nextName = nextMutationUsesAlt ? fixture.altName : fixture.targetBranchName;
@@ -417,7 +400,7 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
                 let outputEndMark = label + " output-settled";
                 performance.mark(mutationMark);
                 let setterStartedAt = performance.now();
-                fixture.targetRule.style.color = "var(" + nextName + ")";
+                fixture.targetRule.style.setProperty("color", "var(" + nextName + ")");
                 let setterDurationMs = performance.now() - setterStartedAt;
                 performance.mark(setterEndMark);
                 performance.measure(label + " setter", mutationMark, setterEndMark);
