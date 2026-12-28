@@ -29,7 +29,7 @@
     };
     let suffix = Date.now().toString(36);
     let expectedBuild = {
-        content: "LDM-CONTENT-20261228-CO476",
+        content: "LDM-CONTENT-20261228-CO479",
         main: "LDM-MAIN-20261227-MA31"
     };
     let report = {
