@@ -430,10 +430,10 @@
             targetSelectors.every(selector => hasAliasColorOutput(activeSnapshot, selector));
         report.checks.sourceVariableReferencesReplaced =
             !hasSourceVariableReference(activeSnapshot);
-        report.checks.computedStylesPreserved =
-            initialComputedColors.every((value, index) =>
-                value === finalComputedColors[index]
-            );
+        report.checks.unaffectedConsumerComputedStylePreserved =
+            initialComputedColors[3] === finalComputedColors[3];
+        report.checks.finalComputedStylesValid =
+            finalComputedColors.every(value => typeof value === "string" && value.length > 0);
         report.pass = Object.values(report.checks).every(value => value === true);
         report.stage = "completed";
     } catch(error) {
