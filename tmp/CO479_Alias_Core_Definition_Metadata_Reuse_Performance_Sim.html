@@ -221,7 +221,6 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
     let suffix = Date.now().toString(36);
     let fixtures = [];
     let runReport = null;
-    let nextMutationUsesAlt = true;
     let busy = false;
     let $status = document.getElementById("status");
     let $builds = document.getElementById("builds");
@@ -472,8 +471,6 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
             }
             fixture.mappingRevision = null;
             log(scenario.name + " ready；已觀察到穩定 Alias Output（fixture 於頁面初始載入時已存在）。");
-            fixture.mappingRevision = null;
-            log(scenario.name + " ready；已觀察到穩定 Alias Output（Document Mapping 由 LDM 自行管理）。");
         }
         runReport = {
             test: "CO479 Alias Definition Metadata Reuse Performance Simulation",
@@ -518,8 +515,7 @@ pre { background: #0c1422; border-radius: 8px; padding: 12px; overflow: auto; ma
             let previousSignature = readOutputSnapshotSignature(fixture.selectors);
             let previousColors = readComputedColors(fixture);
             for(let index = 0; index < warmupRounds + measuredRounds; index++) {
-                let nextName = nextMutationUsesAlt ? fixture.altName : fixture.targetBranchName;
-                nextMutationUsesAlt = !nextMutationUsesAlt;
+                let nextName = index % 2 === 0 ? fixture.altName : fixture.targetBranchName;
                 let label = "CO479-SIM " + scenario.name + " sample-" + (index + 1);
                 let mutationMark = label + " mutation-start";
                 let setterEndMark = label + " setter-return";
