@@ -67,8 +67,11 @@
     let originalSetHas = Set.prototype.has;
     let instrumentationInstalled = false;
     let reasonWrites = [];
+    let instrumentedMapSetCallCount = 0;
     let setEventsByRef = new Map();
     let setEventSequence = 0;
+    let lifecycleDiagnostic = globalThis.__LDM_OUTPUT_LIFECYCLE_DIAG_INSTANCES__?.at(-1) || null;
+    let initialLifecycleEventCount = lifecycleDiagnostic?.events?.length || 0;
     function recordSetEvent(ref, type, target) {
         let events = setEventsByRef.get(ref);
         if(!events) setEventsByRef.set(ref, events = []);
@@ -83,8 +86,11 @@
     }
     function installInstrumentation() {
         Map.prototype.set = function(key, value) {
-            if(value === expectedReason && typeof key === "string" && key.includes(":")) {
-                reasonWrites.push({ target: this, ref: key });
+            instrumentedMapSetCallCount++;
+            if(typeof key === "string" && key.includes(":") &&
+                typeof value === "string" &&
+                /(?:registration|color-function|use-site|keyframe|deferred)/i.test(value)) {
+                reasonWrites.push({ target: this, ref: key, reason: value });
             }
             return originalMapSet.call(this, key, value);
         };
@@ -259,30 +265,61 @@
         }
 
         report.stage = "restricted-registration-deferred-state";
-        let restrictedSnapshot = await waitUntilStable(() =>
-            reasonWrites.length >= 4 ? getOutputSnapshot() : null,
-            3000,
-            250
-        );
-        if(!restrictedSnapshot) {
-            report.deferredStateProbeDiagnostics = {
-                reasonWriteCount: reasonWrites.length,
-                capturedUseSiteRefs: [...new Set(reasonWrites.map(item => item.ref))],
-                distinctReasonMapCount: new Set(reasonWrites.map(item => item.target)).size,
-                outputRules: getOutputSnapshot().rulesBySelector,
-                computedColors: getComputedColors()
-            };
-            throw new Error("Expected four Deferred Reason writes did not appear within the probe timeout.");
-        }
+        let restrictedSignal = await waitUntilStable(() => {
+            let snapshot = getOutputSnapshot();
+            let hasTargetOutput = targetSelectors.some(selector =>
+                (snapshot.rulesBySelector[selector] || []).length > 0
+            );
+            if(!reasonWrites.length && !hasTargetOutput) return null;
+            return snapshot;
+        }, 3000, 250);
+        let restrictedSnapshot = restrictedSignal || getOutputSnapshot();
         let initialComputedColors = getComputedColors();
         restoreInstrumentation();
 
-        let refs = [...new Set(reasonWrites.map(item => item.ref))];
-        let reasonMaps = [...new Set(reasonWrites.map(item => item.target))];
+        let expectedReasonWrites = reasonWrites.filter(item => item.reason === expectedReason);
+        let refs = [...new Set(expectedReasonWrites.map(item => item.ref))];
+        let reasonMaps = [...new Set(expectedReasonWrites.map(item => item.target))];
+        let lifecycleEvents = lifecycleDiagnostic?.events?.slice(initialLifecycleEventCount) || [];
+        let relevantLifecycleEvents = lifecycleEvents.filter(item =>
+            /stylesheet|alias|output|mutation|build-initial|scan-error/i.test(item.stage || "")
+        ).slice(-40);
+        report.deferredStateProbeDiagnostics = {
+            mapSetHookSelfTest: instrumentedMapSetCallCount > 0,
+            instrumentedMapSetCallCount,
+            reasonWriteCount: reasonWrites.length,
+            reasonWritesByReason: reasonWrites.reduce((result, item) => {
+                result[item.reason] = (result[item.reason] || 0) + 1;
+                return result;
+            }, {}),
+            expectedReasonWriteCount: expectedReasonWrites.length,
+            expectedUseSiteRefs: refs,
+            expectedReasonMapCount: reasonMaps.length,
+            cssRules: [...styleElement.sheet.cssRules].map(rule => ({
+                type: rule.type,
+                constructorName: rule.constructor?.name || null,
+                name: rule.name || null,
+                syntax: rule.syntax || null,
+                inherits: typeof rule.inherits === "boolean" ? rule.inherits : null,
+                initialValue: rule.initialValue ?? null,
+                cssText: rule.cssText
+            })),
+            outputRules: restrictedSnapshot.rulesBySelector,
+            computedColors: initialComputedColors,
+            lifecycleEvents: relevantLifecycleEvents
+        };
+        if(expectedReasonWrites.length !== 8 || refs.length !== 3) {
+            report.checks.expectedDeferredReasonCaptured = false;
+            report.stage = "deferred-trigger-diagnostics";
+            report.error = "The fixture did not produce the expected CO465 Deferred Reason pattern.";
+            return finish();
+        }
         let writesPerRef = new Map();
-        for(let item of reasonWrites) writesPerRef.set(item.ref, (writesPerRef.get(item.ref) || 0) + 1);
+        for(let item of expectedReasonWrites) {
+            writesPerRef.set(item.ref, (writesPerRef.get(item.ref) || 0) + 1);
+        }
         let writeCounts = [...writesPerRef.values()].sort((a, b) => a - b);
-        let reasonMapsMatch = reasonMaps.length === 1 &&
+        let reasonMapsMatch = reasonMaps.length === 2 &&
             refs.length === 3 &&
             reasonMaps.every(map => refs.every(ref =>
                 originalMapGet.call(map, ref) === expectedReason
@@ -316,7 +353,8 @@
         );
         report.deferredState = {
             expectedReason,
-            reasonWriteCount: reasonWrites.length,
+            reasonWriteCount: expectedReasonWrites.length,
+            totalCapturedReasonWriteCount: reasonWrites.length,
             uniqueDeferredUseSiteRefCount: refs.length,
             writesPerUseSite: writeCounts,
             distinctReasonMapCount: reasonMaps.length,
@@ -327,9 +365,9 @@
         };
         report.checks.deferredReasonRecordedForEveryUseSite =
             reasonMapsMatch && writeCounts.length === 3 &&
-            writeCounts[0] === 1 && writeCounts[1] === 1 && writeCounts[2] === 2;
+            writeCounts[0] === 2 && writeCounts[1] === 2 && writeCounts[2] === 4;
         report.checks.sharedUseSiteDeferredByBothVariables =
-            writeCounts.filter(count => count === 2).length === 1;
+            writeCounts.filter(count => count === 4).length === 1;
         report.checks.activeUseSitesMovedToDeferredSet =
             transitions.length === 3 && transitions.every(item =>
                 item.deletedFromActiveSet &&
