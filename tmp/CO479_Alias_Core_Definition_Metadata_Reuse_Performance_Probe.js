@@ -74,6 +74,53 @@
         ]
     };
     let fixtures = [];
+    let dirtyBatchEvents = [];
+    let dirtyBatchHandler = event => {
+        if(typeof event.detail !== "string") return;
+        let payload;
+        try { payload = JSON.parse(event.detail); } catch(error) { return; }
+        if(payload?.channel === "ldm-sheet-dirty-v1" &&
+            payload.type === "sheet-dirty-batch") {
+            dirtyBatchEvents.push({
+                timestamp: Date.now(),
+                batchId: payload.batchId || payload.requestId || null,
+                entries: Array.isArray(payload.entries) ? payload.entries : []
+            });
+        }
+    };
+    let readMainMutationHookStatus = () => {
+        let styleDescriptor = null;
+        try { styleDescriptor = Object.getOwnPropertyDescriptor(CSSStyleRule.prototype, "style"); } catch(error) {}
+        let styleGetterSource = typeof styleDescriptor?.get === "function"
+            ? Function.prototype.toString.call(styleDescriptor.get)
+            : "";
+        let setPropertySource = typeof CSSStyleDeclaration?.prototype?.setProperty === "function"
+            ? Function.prototype.toString.call(CSSStyleDeclaration.prototype.setProperty)
+            : "";
+        return {
+            cssRuleStyleGetterWrapped: styleGetterSource.includes("getCSSRuleStyleProxy"),
+            cssStyleDeclarationSetPropertyWrapped: setPropertySource.includes("declarationOwnerByObject"),
+            styleGetterPreview: styleGetterSource.slice(0, 360),
+            setPropertyPreview: setPropertySource.slice(0, 360)
+        };
+    };
+    let readOutputSnapshotSignature = () => {
+        let snapshots = [];
+        for(let sheet of getOutputSheets()) {
+            let marker = "";
+            let rules = [];
+            try {
+                marker = sheet.cssRules?.[0]?.style?.getPropertyValue("--ldm-output-sheet-marker")?.trim() || "";
+                rules = collectRules(sheet.cssRules || []);
+            } catch(error) {}
+            snapshots.push(marker + "\\n" + rules.map(rule => rule.cssText || "").join("\\n"));
+        }
+        return snapshots.sort().join("\\n---\\n");
+    };
+    let readComputedColors = fixture => fixture.selectors.map(selector => {
+        let element = fixture.container.querySelector(selector);
+        return element ? getComputedStyle(element).color : null;
+    });
     let publish = status => {
         report.stage = status;
         document.documentElement?.setAttribute(reportKey, JSON.stringify(report));
@@ -278,6 +325,8 @@
             if(!settled) throw new Error("Initial Alias Output did not settle for " + scenario.name + ".");
 
             let previousTargetValue = settled.output.get(fixture.selectors[0]);
+            let previousOutputSignature = readOutputSnapshotSignature();
+            let previousComputedColors = readComputedColors(fixture);
             let expectedReuseMinimum = scenario.consumers - 1;
             let altTurn = false;
             let sampleCount = report.method.warmupRounds + report.method.measuredRounds;
@@ -285,48 +334,103 @@
                 let nextName = altTurn ? fixture.targetBranchName : fixture.altName;
                 altTurn = !altTurn;
                 let mutationStartedAt = Date.now();
+                let dirtyEventCountBefore = dirtyBatchEvents.length;
                 let targetStyle = fixture.targetRule.style;
                 let previousSourceCssText = targetStyle.cssText;
+                let previousOutputSnapshot = previousOutputSignature;
+                let previousColors = previousComputedColors;
                 targetStyle.color = "var(" + nextName + ")";
                 let nextSourceCssText = targetStyle.cssText;
+                let dirtyEvent = await waitUntil(() =>
+                    dirtyBatchEvents.length > dirtyEventCountBefore
+                        ? dirtyBatchEvents[dirtyBatchEvents.length - 1]
+                        : null,
+                    3000,
+                    20
+                );
                 if(previousSourceCssText === nextSourceCssText) {
                     throw new Error("Source CSSStyleDeclaration did not change for " +
                         scenario.name + " sample " + (index + 1) + ".");
                 }
-                let changed = await waitUntil(() => {
-                    let current = readOutputValues(fixture.selectors).get(fixture.selectors[0]);
-                    return containsAlias(current) && current !== previousTargetValue
-                        ? current
-                        : null;
-                }, 3000, 20);
-                if(!changed) throw new Error(
-                    "Output Alias did not change after MAIN World CSSOM setProperty for " +
-                    scenario.name + " sample " + (index + 1) + "."
-                );
+                let dirtyMutations = dirtyEvent?.entries?.flatMap(entry =>
+                    (entry.ruleMutations || []).map(mutation => ({
+                        sheetID: entry.sheetID,
+                        ...mutation
+                    }))
+                ) || [];
+                if(!dirtyEvent || !dirtyMutations.some(item =>
+                    item.kind === "declaration" && item.field === "style"
+                )) {
+                    result.failureDiagnostics = {
+                        reason: "main-world-dirty-batch-not-confirmed",
+                        mainMutationHooks: report.mainMutationHooks,
+                        dirtyEvent,
+                        dirtyEventCountBefore,
+                        dirtyEventCountAfter: dirtyBatchEvents.length,
+                        source: {
+                            cssTextBefore: previousSourceCssText,
+                            cssTextAfter: nextSourceCssText,
+                            selector: fixture.targetRule.selectorText,
+                            ruleType: fixture.targetRule.type,
+                            hasParentStyleSheet: !!fixture.targetRule.parentStyleSheet,
+                            parentSheetMatchesFixture: fixture.targetRule.parentStyleSheet === fixture.style.sheet
+                        }
+                    };
+                    throw new Error("MAIN World CSSStyleDeclaration mutation did not produce a tracked dirty-batch declaration event for " +
+                        scenario.name + " sample " + (index + 1) + ".");
+                }
                 let stable = await waitUntilStable(() => {
                     let output = readOutputValues(fixture.selectors);
                     if(!fixture.selectors.every(selector => containsAlias(output.get(selector)))) return null;
-                    let targetValue = output.get(fixture.selectors[0]);
-                    if(targetValue === previousTargetValue) return null;
+                    let outputSignature = readOutputSnapshotSignature();
+                    let computedColors = readComputedColors(fixture);
+                    if(outputSignature === previousOutputSnapshot ||
+                        computedColors[0] === previousColors[0] ||
+                        computedColors.slice(1).some((value,index) => value !== previousColors[index + 1])) return null;
                     return {
-                        signature: fixture.selectors.map(selector => output.get(selector)).join("|"),
-                        output
+                        signature: outputSignature + "\\n" + computedColors.join("|"),
+                        output,
+                        outputSignature,
+                        computedColors
                     };
                 }, 3000, 220);
-                if(!stable) throw new Error(
-                    "Alias Output did not stabilize after mutation for " +
-                    scenario.name + " sample " + (index + 1) + "."
-                );
+                if(!stable) {
+                    result.failureDiagnostics = {
+                        reason: "tracked-mutation-did-not-produce-stable-output-change",
+                        mainMutationHooks: report.mainMutationHooks,
+                        dirtyEvent,
+                        dirtyMutations,
+                        source: {
+                            cssTextBefore: previousSourceCssText,
+                            cssTextAfter: nextSourceCssText,
+                            selector: fixture.targetRule.selectorText
+                        },
+                        output: {
+                            previousSignatureLength: previousOutputSnapshot.length,
+                            currentSignatureLength: readOutputSnapshotSignature().length,
+                            previousTargetAlias: previousTargetValue,
+                            currentTargetAlias: readOutputValues(fixture.selectors).get(fixture.selectors[0]),
+                            previousComputedColors: previousColors,
+                            currentComputedColors: readComputedColors(fixture)
+                        }
+                    };
+                    throw new Error("Tracked CSSOM mutation did not produce a stable Alias Output and computed-color update for " +
+                        scenario.name + " sample " + (index + 1) + ".");
+                }
                 let sample = {
                     round: index + 1,
                     kind: index < report.method.warmupRounds ? "warmup" : "measured",
                     mutationStartedAt,
                     outputSettledAt: Date.now(),
                     previousTargetValue,
-                    nextTargetValue: changed,
+                    nextTargetValue: stable.output.get(fixture.selectors[0]),
                     previousSourceCssText,
                     nextSourceCssText,
-                    targetOutputChanged: changed !== previousTargetValue,
+                    previousComputedColor: previousColors[0],
+                    nextComputedColor: stable.computedColors[0],
+                    mainDirtyBatchId: dirtyEvent.batchId,
+                    targetOutputChanged: stable.computedColors[0] !== previousColors[0] &&
+                        stable.outputSignature !== previousOutputSnapshot,
                     expectedFixtureReuseMinimum: expectedReuseMinimum,
                     fixtureDefinitionRefVisitEstimateMinimum:
                         expectedReuseMinimum * (scenario.chainDepth + 2),
@@ -336,6 +440,8 @@
                 };
                 result.samples.push(sample);
                 previousTargetValue = stable.output.get(fixture.selectors[0]);
+                previousOutputSignature = stable.outputSignature;
+                previousComputedColors = stable.computedColors;
                 report.scenarios = [
                     ...report.scenarios.filter(item => item.name !== result.name),
                     result
@@ -390,6 +496,18 @@
         if(!document.head || !document.body || !document.documentElement) {
             throw new Error("Document head, body or documentElement is unavailable.");
         }
+        report.mainMutationHooks = readMainMutationHookStatus();
+        if(!report.mainMutationHooks.cssRuleStyleGetterWrapped ||
+            !report.mainMutationHooks.cssStyleDeclarationSetPropertyWrapped) {
+            report.error = "main-world-css-rule-mutation-hooks-not-installed";
+            report.finishedAt = Date.now();
+            publish("failed");
+            alert("[LDM CO479 PERF] MAIN CSSRule mutation hooks are not installed.\\n" +
+                JSON.stringify(report.mainMutationHooks, null, 2));
+            console.log("[LDM CO479 PERF RUNNER] RESULT", report);
+            return report;
+        }
+        window.addEventListener("ldm-sheet-dirty-v1-event", dirtyBatchHandler);
         publish("running");
         for(let scenario of report.method.scenarios) {
             let result = await runScenario(scenario);
@@ -403,6 +521,7 @@
             report.scenarios.every(item => item.pass === true);
         publish(report.pass ? "completed" : "failed");
         cleanup();
+        window.removeEventListener("ldm-sheet-dirty-v1-event", dirtyBatchHandler);
         report.cleanupCompleted = true;
         document.documentElement?.setAttribute(reportKey, JSON.stringify(report));
         console.log("[LDM CO479 PERF RUNNER] RESULT", report);
@@ -413,6 +532,7 @@
         report.pass = false;
         publish("failed");
         cleanup();
+        window.removeEventListener("ldm-sheet-dirty-v1-event", dirtyBatchHandler);
         report.cleanupCompleted = true;
         document.documentElement?.setAttribute(reportKey, JSON.stringify(report));
         console.log("[LDM CO479 PERF RUNNER] RESULT", report);
