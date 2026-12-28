@@ -90,7 +90,7 @@
             if(typeof key === "string" && key.includes(":") &&
                 typeof value === "string" &&
                 /(?:registration|color-function|use-site|keyframe|deferred)/i.test(value)) {
-                reasonWrites.push({ target: this, ref: key, reason: value });
+                reasonWrites.push({ target: this, ref: key, reason: value, stack: new Error().stack });
             }
             return originalMapSet.call(this, key, value);
         };
@@ -292,6 +292,21 @@
                 result[item.reason] = (result[item.reason] || 0) + 1;
                 return result;
             }, {}),
+            reasonWriteBreakdown: {
+                byRef: Object.fromEntries(expectedReasonWrites.reduce((result, item) => {
+                    result.set(item.ref, (result.get(item.ref) || 0) + 1);
+                    return result;
+                }, new Map())),
+                byMap: reasonMaps.map((map, index) => ({
+                    index,
+                    writeCount: expectedReasonWrites.filter(item => item.target === map).length,
+                    mapSize: map.size,
+                    matchingRefs: [...map.entries()].filter(([ref, reason]) => reason === expectedReason).map(([ref]) => ref)
+                })),
+                callStackSamples: [...new Set(expectedReasonWrites.map(item =>
+                    item.stack?.split("\n").slice(1, 6).join("\n") || ""
+                ))].filter(Boolean).slice(0, 4)
+            },
             expectedReasonWriteCount: expectedReasonWrites.length,
             expectedUseSiteRefs: refs,
             expectedReasonMapCount: reasonMaps.length,
