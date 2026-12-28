@@ -259,8 +259,16 @@
         }
 
         report.stage = "restricted-registration-deferred-state";
-        let restrictedSnapshot = await waitUntilStable(getOutputSnapshot, 3000, 250);
-        if(!restrictedSnapshot) throw new Error("Output rules did not stabilize during the restricted-registration stage.");
+        let restrictedSnapshot = await waitUntilStable(() => {
+            let snapshot = getOutputSnapshot();
+            return reasonWrites.length >= 8 &&
+                hasAliasColorOutput(snapshot, ".co465-safe")
+                ? snapshot
+                : null;
+        }, 3000, 250);
+        if(!restrictedSnapshot) {
+            throw new Error("The expected deferred-reason captures and unrelated active Output did not stabilize.");
+        }
         let initialComputedColors = getComputedColors();
         restoreInstrumentation();
 
