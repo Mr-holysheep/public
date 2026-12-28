@@ -277,9 +277,16 @@
         let initialComputedColors = getComputedColors();
         restoreInstrumentation();
 
-        let expectedReasonWrites = reasonWrites.filter(item => item.reason === expectedReason);
+        let allExpectedReasonWrites = reasonWrites.filter(item => item.reason === expectedReason);
+        let expectedReasonWrites = allExpectedReasonWrites.filter(item =>
+            item.stack?.includes("deferConsumersForVariable")
+        );
+        let mergeCopyReasonWrites = allExpectedReasonWrites.filter(item =>
+            item.stack?.includes("mergeMaps")
+        );
         let refs = [...new Set(expectedReasonWrites.map(item => item.ref))];
         let reasonMaps = [...new Set(expectedReasonWrites.map(item => item.target))];
+        let mergeCopyReasonMaps = [...new Set(mergeCopyReasonWrites.map(item => item.target))];
         let lifecycleEvents = lifecycleDiagnostic?.events?.slice(initialLifecycleEventCount) || [];
         let relevantLifecycleEvents = lifecycleEvents.filter(item =>
             /stylesheet|alias|output|mutation|build-initial|scan-error/i.test(item.stage || "")
@@ -308,6 +315,8 @@
                 ))].filter(Boolean).slice(0, 4)
             },
             expectedReasonWriteCount: expectedReasonWrites.length,
+            mergeCopyReasonWriteCount: mergeCopyReasonWrites.length,
+            mergeCopyReasonMapCount: mergeCopyReasonMaps.length,
             expectedUseSiteRefs: refs,
             expectedReasonMapCount: reasonMaps.length,
             cssRules: [...styleElement.sheet.cssRules].map(rule => ({
@@ -323,7 +332,8 @@
             computedColors: initialComputedColors,
             lifecycleEvents: relevantLifecycleEvents
         };
-        if(expectedReasonWrites.length !== 8 || refs.length !== 3) {
+        if(expectedReasonWrites.length !== 8 || refs.length !== 3 || reasonMaps.length !== 2 ||
+            mergeCopyReasonWrites.length !== 6 || mergeCopyReasonMaps.length !== 2) {
             report.checks.expectedDeferredReasonCaptured = false;
             report.stage = "deferred-trigger-diagnostics";
             report.error = "The fixture did not produce the expected CO465 Deferred Reason pattern.";
@@ -359,9 +369,15 @@
                     deferredAddition.target !== deletion?.target
             };
         });
-        let deferredSelectorsAbsent = deferredSelectors.every(selector =>
-            !(restrictedSnapshot.rulesBySelector[selector] || []).some(item => item.color)
-        );
+        let expectedDeferredColors = new Map([
+            [".co465-shared", "color-mix(in srgb, rgb(var(--co465-a)) 50%, rgb(var(--co465-b)))"],
+            [".co465-a-only", "rgb(var(--co465-a))"],
+            [".co465-b-only", "rgb(var(--co465-b))"]
+        ]);
+        let deferredSelectorsAbsent = [...expectedDeferredColors].every(([selector, expectedColor]) => {
+            let rules = restrictedSnapshot.rulesBySelector[selector] || [];
+            return rules.length === 1 && rules[0].color === expectedColor;
+        });
         let safeSelectorActive = hasAliasColorOutput(restrictedSnapshot, ".co465-safe");
         let deferredComputedStylesValid = initialComputedColors.slice(0, 3).every(value =>
             typeof value === "string" && value.length > 0
@@ -370,6 +386,7 @@
             expectedReason,
             reasonWriteCount: expectedReasonWrites.length,
             totalCapturedReasonWriteCount: reasonWrites.length,
+            mergeCopyReasonWriteCount: mergeCopyReasonWrites.length,
             uniqueDeferredUseSiteRefCount: refs.length,
             writesPerUseSite: writeCounts,
             distinctReasonMapCount: reasonMaps.length,
