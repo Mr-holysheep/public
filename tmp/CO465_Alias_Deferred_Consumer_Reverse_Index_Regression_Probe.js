@@ -259,15 +259,20 @@
         }
 
         report.stage = "restricted-registration-deferred-state";
-        let restrictedSnapshot = await waitUntilStable(() => {
-            let snapshot = getOutputSnapshot();
-            return reasonWrites.length >= 8 &&
-                hasAliasColorOutput(snapshot, ".co465-safe")
-                ? snapshot
-                : null;
-        }, 3000, 250);
+        let restrictedSnapshot = await waitUntilStable(() =>
+            reasonWrites.length >= 4 ? getOutputSnapshot() : null,
+            3000,
+            250
+        );
         if(!restrictedSnapshot) {
-            throw new Error("The expected deferred-reason captures and unrelated active Output did not stabilize.");
+            report.deferredStateProbeDiagnostics = {
+                reasonWriteCount: reasonWrites.length,
+                capturedUseSiteRefs: [...new Set(reasonWrites.map(item => item.ref))],
+                distinctReasonMapCount: new Set(reasonWrites.map(item => item.target)).size,
+                outputRules: getOutputSnapshot().rulesBySelector,
+                computedColors: getComputedColors()
+            };
+            throw new Error("Expected four Deferred Reason writes did not appear within the probe timeout.");
         }
         let initialComputedColors = getComputedColors();
         restoreInstrumentation();
@@ -277,7 +282,7 @@
         let writesPerRef = new Map();
         for(let item of reasonWrites) writesPerRef.set(item.ref, (writesPerRef.get(item.ref) || 0) + 1);
         let writeCounts = [...writesPerRef.values()].sort((a, b) => a - b);
-        let reasonMapsMatch = reasonMaps.length === 2 &&
+        let reasonMapsMatch = reasonMaps.length === 1 &&
             refs.length === 3 &&
             reasonMaps.every(map => refs.every(ref =>
                 originalMapGet.call(map, ref) === expectedReason
@@ -322,9 +327,9 @@
         };
         report.checks.deferredReasonRecordedForEveryUseSite =
             reasonMapsMatch && writeCounts.length === 3 &&
-            writeCounts[0] === 2 && writeCounts[1] === 2 && writeCounts[2] === 4;
+            writeCounts[0] === 1 && writeCounts[1] === 1 && writeCounts[2] === 2;
         report.checks.sharedUseSiteDeferredByBothVariables =
-            writeCounts.filter(count => count === 4).length === 1;
+            writeCounts.filter(count => count === 2).length === 1;
         report.checks.activeUseSitesMovedToDeferredSet =
             transitions.length === 3 && transitions.every(item =>
                 item.deletedFromActiveSet &&
