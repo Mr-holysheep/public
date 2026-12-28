@@ -75,14 +75,40 @@
     };
     let previous = globalThis.__LDM_CO466_CO467_CO470_COMBINED_PROBE__;
     if(typeof previous?.cleanup === "function") previous.cleanup();
-    globalThis.__LDM_CO466_CO467_CO470_COMBINED_PROBE__ = { report, cleanup };
+    let startedAt = Date.now();
+    let probeState = { report, cleanup, status: "running", startedAt };
+    globalThis.__LDM_CO466_CO467_CO470_COMBINED_PROBE__ = probeState;
+    console.info("[LDM CO466+CO467+CO470 COMBINED REGRESSION] STARTED", {
+        expectedBuild,
+        state: "running",
+        inspect: "globalThis.__LDM_CO466_CO467_CO470_COMBINED_PROBE__"
+    });
     let finish = () => {
         report.finishedAt = Date.now();
+        probeState.status = report.pass ? "passed" : "failed";
+        probeState.durationMs = report.finishedAt - startedAt;
         cleanup();
-        console.log("[LDM CO466+CO467+CO470 COMBINED REGRESSION]", report);
-        console.log(report.pass
-            ? "[LDM CO466+CO467+CO470 COMBINED REGRESSION] ALL PASS"
-            : "[LDM CO466+CO467+CO470 COMBINED REGRESSION] HAS FAILURES");
+        console.log("[LDM CO466+CO467+CO470 COMBINED REGRESSION] RESULT", {
+            status: probeState.status,
+            durationMs: probeState.durationMs,
+            stage: report.stage,
+            build: report.build,
+            sections: Object.fromEntries(Object.entries(report.sections).map(([name, section]) => [
+                name,
+                {
+                    pass: section.pass,
+                    checks: section.checks,
+                    error: section.error || null,
+                    ...(name === "CO470" ? { output: section.output, computed: section.computed } : {}),
+                    ...(name === "CO467" ? { states: section.states?.map(state => ({
+                        name: state.name,
+                        expectedAliasSelected: state.expectedAliasSelected,
+                        computedValid: state.computedValid
+                    })) } : {})
+                }
+            ])),
+            error: report.error
+        });
         return report;
     };
     let getOutputSheets = () => {
@@ -139,7 +165,7 @@
 
     try {
         if(!document.head || !document.body) throw new Error("Document head or body is unavailable.");
-        let requestId = "CO466-CO467-BUILD-" + suffix;
+        let requestId = "CO466-CO467-CO470-BUILD-" + suffix;
         let mainResponse = null;
         let contentResponse = null;
         let mainHandler = event => {
