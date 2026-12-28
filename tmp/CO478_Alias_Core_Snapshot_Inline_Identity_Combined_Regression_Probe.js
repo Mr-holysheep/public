@@ -29,7 +29,7 @@
     };
     let suffix = Date.now().toString(36);
     let expectedBuild = {
-        content: "LDM-CONTENT-20261228-CO478",
+        content: "LDM-CONTENT-20261228-CO478R1",
         main: "LDM-MAIN-20261227-MA31"
     };
     let report = {
@@ -745,6 +745,7 @@
             let detachedChannelsName478 = "--co478-detached-channels-" + suffix;
             let detachedColorName478 = "--co478-detached-color-" + suffix;
             let detachedSelector478 = ".co478-detached-use-" + suffix;
+            let detachedChannelSelector478 = ".co478-detached-channel-source-" + suffix;
 
             documentDirect478.id = "co478-document-inline-" + suffix;
             documentDirect478.setAttribute("style",
@@ -787,14 +788,15 @@
 
             detachedDefinition478.id = "co478-detached-definition-" + suffix;
             detachedDefinition478.setAttribute("style",
-                detachedChannelsName478 + ": 13 29 47; " +
                 detachedColorName478 + ": rgb(var(" + detachedChannelsName478 + "));"
             );
             detachedConsumer478.className = detachedSelector478.slice(1);
             detachedConsumer478.textContent = "CO478 detached source consumer";
             detachedStyle478.id = "co478-detached-source-" + suffix;
-            detachedStyle478.textContent =
-                detachedSelector478 + " { color: var(" + detachedColorName478 + "); }";
+            detachedStyle478.textContent = [
+                detachedChannelSelector478 + " { " + detachedChannelsName478 + ": 13 29 47; }",
+                detachedSelector478 + " { color: var(" + detachedColorName478 + "); }"
+            ].join("\n");
             document.head.append(detachedStyle478);
             document.body.append(detachedDefinition478, detachedConsumer478);
 
@@ -820,7 +822,12 @@
                     hostComputedColor: getComputedStyle(shadowHost478).color,
                     consumerComputedColor: getComputedStyle(shadowInheritedA478).color
                 };
-                let detachedRule = readRule(getOutputSnapshot([detachedSelector478]), detachedSelector478);
+                let detachedOutput = getOutputSnapshot([
+                    detachedSelector478,
+                    detachedChannelSelector478
+                ]);
+                let detachedRule = readRule(detachedOutput, detachedSelector478);
+                let detachedChannelRule = readRule(detachedOutput, detachedChannelSelector478);
                 let ready = containsAlias(documentInline.color) &&
                     containsAlias(documentInline.backgroundColor) &&
                     containsAlias(shadowDirect.color) &&
@@ -830,14 +837,22 @@
                     containsAlias(inherited.aBackgroundColor) &&
                     containsAlias(inherited.bColor) &&
                     containsAlias(inherited.bBorderColor) &&
-                    !!detachedRule && containsAlias(detachedRule.color);
+                    !!detachedRule && containsAlias(detachedRule.color) &&
+                    !!detachedChannelRule && containsAlias(detachedChannelRule.cssText);
                 if(!ready) return null;
                 return {
-                    signature: JSON.stringify({ documentInline, shadowDirect, inherited, detachedRule: detachedRule.color }),
+                    signature: JSON.stringify({
+                        documentInline,
+                        shadowDirect,
+                        inherited,
+                        detachedRule: detachedRule.color,
+                        detachedChannelRule: detachedChannelRule.cssText
+                    }),
                     documentInline,
                     shadowDirect,
                     inherited,
-                    detachedRule
+                    detachedRule,
+                    detachedChannelRule
                 };
             }, 3000, 220);
             if(!initialReady478) {
@@ -848,31 +863,44 @@
             detachedStyle478.textContent += "\n/* CO478 detached-source refresh */";
             let detachedDiagnostic478 = null;
             let detachedExcluded478 = await waitUntilStable(() => {
-                let output = getOutputSnapshot([detachedSelector478]);
-                let rules = output.rulesBySelector[detachedSelector478] || [];
-                let rule = rules[0] || null;
+                let output = getOutputSnapshot([
+                    detachedSelector478,
+                    detachedChannelSelector478
+                ]);
+                let consumerRule = readRule(output, detachedSelector478);
+                let channelRule = readRule(output, detachedChannelSelector478);
                 detachedDiagnostic478 = {
                     definitionConnected: detachedDefinition478.isConnected,
-                    rules: rules.map(item => ({
-                        color: item.color,
-                        cssText: item.cssText
-                    })),
+                    consumerRule: consumerRule ? {
+                        color: consumerRule.color,
+                        cssText: consumerRule.cssText
+                    } : null,
+                    channelSourceRule: channelRule ? {
+                        cssText: channelRule.cssText
+                    } : null,
                     consumerComputedColor: getComputedStyle(detachedConsumer478).color,
                     sourceStyleText: detachedStyle478.textContent
                 };
-                if(!rule || containsAlias(rule.color) || !rule.color.includes(detachedColorName478)) return null;
+                let consumerStillAliased = !!consumerRule && containsAlias(consumerRule.color);
+                let detachedDependencyExcluded = !channelRule ||
+                    !containsAlias(channelRule.cssText);
+                if(!consumerStillAliased || !detachedDependencyExcluded) return null;
                 return {
-                    signature: JSON.stringify(rules.map(item => item.cssText)),
-                    color: rule.color,
-                    rules: detachedDiagnostic478.rules
+                    signature: JSON.stringify({
+                        consumerRule: consumerRule.cssText,
+                        channelSourceRule: channelRule?.cssText || null
+                    }),
+                    consumerRule,
+                    channelSourceRule: channelRule
                 };
             }, 3000, 220);
             if(!detachedExcluded478) {
                 report.sections.CO478.output = {
                     detachedUseSiteBeforeDetach: initialReady478.detachedRule.color,
+                    detachedChannelSourceBeforeDetach: initialReady478.detachedChannelRule.cssText,
                     detachedUseSiteAfterDetach: detachedDiagnostic478
                 };
-                throw new Error("CO478 detached Inline definition remained visible to the connected use-site.");
+                throw new Error("CO478 detached Inline definition remained in the active dependency closure.");
             }
 
             let documentInline478 = initialReady478.documentInline;
@@ -884,7 +912,12 @@
                 inheritedHostInline: inheritedOutput478,
                 inheritedDefinitionConsumers: 4,
                 detachedUseSiteBeforeDetach: initialReady478.detachedRule.color,
-                detachedUseSiteAfterDetach: detachedExcluded478.color
+                detachedChannelSourceBeforeDetach: initialReady478.detachedChannelRule.cssText,
+                detachedUseSiteAfterDetach: {
+                    color: detachedExcluded478.consumerRule.color,
+                    computedColor: getComputedStyle(detachedConsumer478).color
+                },
+                detachedChannelSourceAfterDetach: detachedExcluded478.channelSourceRule?.cssText || null
             };
             report.sections.CO478.checks.documentDirectInlineIDsRemainVisible =
                 containsAlias(documentInline478.color) &&
@@ -914,8 +947,11 @@
                 containsAlias(inheritedOutput478.bColor) &&
                 containsAlias(inheritedOutput478.bBorderColor);
             report.sections.CO478.checks.detachedInlineDefinitionIsExcluded =
-                !containsAlias(detachedExcluded478.color) &&
-                detachedExcluded478.color.includes(detachedColorName478);
+                !detachedExcluded478.channelSourceRule ||
+                !containsAlias(detachedExcluded478.channelSourceRule.cssText);
+            report.sections.CO478.checks.detachedUseSiteRemainsAliasedWithoutDefinition =
+                containsAlias(detachedExcluded478.consumerRule.color) &&
+                !!detachedExcluded478.consumerRule.cssText;
             report.sections.CO478.pass =
                 Object.values(report.sections.CO478.checks).every(value => value === true);
         } catch(error) {
