@@ -29,18 +29,19 @@
     };
     let suffix = Date.now().toString(36);
     let expectedBuild = {
-        content: "LDM-CONTENT-20261228-CO467",
+        content: "LDM-CONTENT-20261228-CO469",
         main: "LDM-MAIN-20261227-MA31"
     };
     let report = {
-        test: "CO466 + CO467 Combined Alias Runtime Regression",
+        test: "CO466 + CO467 + CO469 Alias Runtime Regression",
         expectedBuild,
         build: { content: null, main: null },
         stage: "build-handshake",
         pass: false,
         sections: {
             CO466: { pass: false, checks: {}, error: null },
-            CO467: { pass: false, checks: {}, states: [], error: null }
+            CO467: { pass: false, checks: {}, states: [], error: null },
+            CO469: { pass: false, checks: {}, error: null }
         },
         coverageNotes: [
             "CO467 incomplete-active-sheet runtime branch is not exercised: a deterministic pending external stylesheet cannot be created without relying on external network timing."
@@ -56,6 +57,8 @@
     let style467A = document.createElement("style");
     let style467B = document.createElement("style");
     let fixture467 = document.createElement("div");
+    let style469 = document.createElement("style");
+    let fixture469 = document.createElement("div");
     let colorConsumer467 = document.createElement("div");
     let backgroundConsumer467 = document.createElement("div");
     let cleaned = false;
@@ -65,19 +68,21 @@
         style466.remove();
         style467A.remove();
         style467B.remove();
+        style469.remove();
         fixture466.remove();
         fixture467.remove();
+        fixture469.remove();
     };
-    let previous = globalThis.__LDM_CO466_CO467_COMBINED_PROBE__;
+    let previous = globalThis.__LDM_CO466_CO467_CO469_COMBINED_PROBE__;
     if(typeof previous?.cleanup === "function") previous.cleanup();
-    globalThis.__LDM_CO466_CO467_COMBINED_PROBE__ = { report, cleanup };
+    globalThis.__LDM_CO466_CO467_CO469_COMBINED_PROBE__ = { report, cleanup };
     let finish = () => {
         report.finishedAt = Date.now();
         cleanup();
-        console.log("[LDM CO466+CO467 COMBINED REGRESSION]", report);
+        console.log("[LDM CO466+CO467+CO469 COMBINED REGRESSION]", report);
         console.log(report.pass
-            ? "[LDM CO466+CO467 COMBINED REGRESSION] ALL PASS"
-            : "[LDM CO466+CO467 COMBINED REGRESSION] HAS FAILURES");
+            ? "[LDM CO466+CO467+CO469 COMBINED REGRESSION] ALL PASS"
+            : "[LDM CO466+CO467+CO469 COMBINED REGRESSION] HAS FAILURES");
         return report;
     };
     let getOutputSheets = () => {
@@ -502,8 +507,97 @@
             report.sections.CO467.error = String(error?.stack || error);
         }
 
+        report.stage = "CO469-phase-local-closure-overlap";
+        try {
+            let selectors469 = [
+                ".co469-" + suffix + "-left-color",
+                ".co469-" + suffix + "-right-color",
+                ".co469-" + suffix + "-left-background",
+                ".co469-" + suffix + "-right-background"
+            ];
+            let colorLeft469 = document.createElement("div");
+            let colorRight469 = document.createElement("div");
+            let backgroundLeft469 = document.createElement("div");
+            let backgroundRight469 = document.createElement("div");
+            style469.id = "co469-closure-overlap-" + suffix;
+            style469.textContent = [
+                ":root { --co469-shared-color-" + suffix + ": 31 63 95; " +
+                    "--co469-left-color-" + suffix + ": rgb(var(--co469-shared-color-" + suffix + ")); " +
+                    "--co469-right-color-" + suffix + ": rgb(var(--co469-shared-color-" + suffix + ")); " +
+                    "--co469-shared-background-" + suffix + ": 70 90 110; " +
+                    "--co469-left-background-" + suffix + ": rgb(var(--co469-shared-background-" + suffix + ")); " +
+                    "--co469-right-background-" + suffix + ": rgb(var(--co469-shared-background-" + suffix + ")); }",
+                selectors469[0] + " { color: var(--co469-left-color-" + suffix + "); }",
+                selectors469[1] + " { color: var(--co469-right-color-" + suffix + "); }",
+                selectors469[2] + " { background-color: var(--co469-left-background-" + suffix + "); }",
+                selectors469[3] + " { background-color: var(--co469-right-background-" + suffix + "); }"
+            ].join("\n");
+            colorLeft469.className = selectors469[0].slice(1);
+            colorRight469.className = selectors469[1].slice(1);
+            backgroundLeft469.className = selectors469[2].slice(1);
+            backgroundRight469.className = selectors469[3].slice(1);
+            fixture469.id = "co469-fixture-" + suffix;
+            fixture469.append(colorLeft469, colorRight469, backgroundLeft469, backgroundRight469);
+            document.head.append(style469);
+            document.body.append(fixture469);
+            if(!style469.sheet || style469.sheet.cssRules.length !== 5) {
+                throw new Error("CO469 fixture did not create the expected five stylesheet rules.");
+            }
+            let settled469 = await waitUntilStable(() => {
+                let output = getOutputSnapshot(selectors469);
+                let rules = selectors469.map(selector => readRule(output, selector));
+                if(!rules.every(rule => !!rule) ||
+                    !containsAlias(rules[0].color) ||
+                    !containsAlias(rules[1].color) ||
+                    !containsAlias(rules[2].backgroundColor) ||
+                    !containsAlias(rules[3].backgroundColor)) return null;
+                let computed = {
+                    leftColor: getComputedStyle(colorLeft469).color,
+                    rightColor: getComputedStyle(colorRight469).color,
+                    leftBackground: getComputedStyle(backgroundLeft469).backgroundColor,
+                    rightBackground: getComputedStyle(backgroundRight469).backgroundColor
+                };
+                if(!Object.values(computed).every(value => typeof value === "string" && value.length > 0)) {
+                    return null;
+                }
+                return {
+                    signature: JSON.stringify({
+                        rules: rules.map(rule => rule.cssText),
+                        computed
+                    }),
+                    rules,
+                    computed
+                };
+            }, 3000, 220);
+            if(!settled469) throw new Error("CO469 overlapping Definition Closure consumers did not settle.");
+            report.sections.CO469.output = {
+                colorLeft: settled469.rules[0].color,
+                colorRight: settled469.rules[1].color,
+                backgroundLeft: settled469.rules[2].backgroundColor,
+                backgroundRight: settled469.rules[3].backgroundColor
+            };
+            report.sections.CO469.computed = settled469.computed;
+            report.sections.CO469.checks.distinctColorStartsShareComputedDependency =
+                normalizeColor(settled469.computed.leftColor) ===
+                normalizeColor(settled469.computed.rightColor);
+            report.sections.CO469.checks.distinctNonColorStartsShareComputedDependency =
+                normalizeColor(settled469.computed.leftBackground) ===
+                normalizeColor(settled469.computed.rightBackground);
+            report.sections.CO469.checks.allColorAndNonColorUseSitesRemainAliased =
+                containsAlias(settled469.rules[0].color) &&
+                containsAlias(settled469.rules[1].color) &&
+                containsAlias(settled469.rules[2].backgroundColor) &&
+                containsAlias(settled469.rules[3].backgroundColor);
+            report.sections.CO469.pass =
+                Object.values(report.sections.CO469.checks).every(value => value === true);
+        } catch(error) {
+            report.sections.CO469.error = String(error?.stack || error);
+        }
+
         report.stage = "completed";
-        report.pass = report.sections.CO466.pass && report.sections.CO467.pass;
+        report.pass = report.sections.CO466.pass &&
+            report.sections.CO467.pass &&
+            report.sections.CO469.pass;
     } catch(error) {
         report.error = String(error?.stack || error);
     }
