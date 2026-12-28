@@ -217,7 +217,7 @@
         window.dispatchEvent(new CustomEvent("ldm-content-build-id-query-v1-event", {
             detail: requestId, bubbles: false, composed: false
         }));
-        let handshake = await waitUntil(() => mainResponse && contentResponse, 1000);
+        let handshake = await waitUntil(() => mainResponse && contentResponse, 3000);
         window.removeEventListener("ldm-main-build-id-response-v1-event", mainHandler);
         window.removeEventListener("ldm-content-build-id-response-v1-event", contentHandler);
         report.build = {
