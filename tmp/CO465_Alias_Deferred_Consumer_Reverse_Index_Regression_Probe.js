@@ -230,19 +230,19 @@
 
         report.stage = "fixture-setup";
         let restrictedCSS = [
-            "@property --co465-a { syntax: \"<color>\"; inherits: true; initial-value: rgb(30 60 90); }",
-            "@property --co465-b { syntax: \"<color>\"; inherits: true; initial-value: rgb(90 60 30); }",
-            ":root { --co465-a: rgb(30 60 90); --co465-b: rgb(90 60 30); --co465-safe: rgb(36 74 112); }",
-            ".co465-shared { color: color-mix(in srgb, var(--co465-a) 50%, var(--co465-b)); }",
-            ".co465-a-only { color: color-mix(in srgb, var(--co465-a) 25%, white); }",
-            ".co465-b-only { color: color-mix(in srgb, var(--co465-b) 25%, black); }",
+            "@property --co465-a { syntax: \"<number>+\"; inherits: true; initial-value: 30 60 90; }",
+            "@property --co465-b { syntax: \"<number>+\"; inherits: true; initial-value: 90 60 30; }",
+            ":root { --co465-a: 30 60 90; --co465-b: 90 60 30; --co465-safe: rgb(36 74 112); }",
+            ".co465-shared { color: color-mix(in srgb, rgb(var(--co465-a)) 50%, rgb(var(--co465-b))); }",
+            ".co465-a-only { color: rgb(var(--co465-a)); }",
+            ".co465-b-only { color: rgb(var(--co465-b)); }",
             ".co465-safe { color: var(--co465-safe); }"
         ].join("\n");
         let unrestrictedCSS = [
-            ":root { --co465-a: rgb(30 60 90); --co465-b: rgb(90 60 30); --co465-safe: rgb(36 74 112); }",
-            ".co465-shared { color: color-mix(in srgb, var(--co465-a) 50%, var(--co465-b)); }",
-            ".co465-a-only { color: color-mix(in srgb, var(--co465-a) 25%, white); }",
-            ".co465-b-only { color: color-mix(in srgb, var(--co465-b) 25%, black); }",
+            ":root { --co465-a: 30 60 90; --co465-b: 90 60 30; --co465-safe: rgb(36 74 112); }",
+            ".co465-shared { color: color-mix(in srgb, rgb(var(--co465-a)) 50%, rgb(var(--co465-b))); }",
+            ".co465-a-only { color: rgb(var(--co465-a)); }",
+            ".co465-b-only { color: rgb(var(--co465-b)); }",
             ".co465-safe { color: var(--co465-safe); }"
         ].join("\n");
         styleElement.id = "co465-deferred-consumer-" + suffix;
