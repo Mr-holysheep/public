@@ -201,6 +201,7 @@
                 Number.isFinite(event.timestamp) &&
                 event.timestamp >= sample.mutationStartedAt - 100 &&
                 event.timestamp <= sample.outputSettledAt + 500 &&
+                (!sample.mainDirtyBatchId || event.batchId === sample.mainDirtyBatchId) &&
                 event.aliasRefresh.dependencyClosureReuseEnabled === true &&
                 event.aliasRefresh.dependencyClosureRefreshTargetCount === 1
             );
