@@ -129,7 +129,7 @@
     let extractAliasNames = value => [
         ...new Set((String(value || "").match(/--ldm-[a-z0-9]+(?:-nc)?-v[1-9][0-9]*/ig) || []))
     ];
-    let normalizeColor = value => String(value || "").replace(/\s+/g, "").toLowerCase();
+    let normalizeColor = value => String(value || "").trim().toLowerCase().replace(/[\s,]+/g, ",").replace(/\(,/g, "(").replace(/,\)/g, ")");
     let readRule = (snapshot, selector) => snapshot.rulesBySelector[selector]?.[0] || null;
 
     try {
