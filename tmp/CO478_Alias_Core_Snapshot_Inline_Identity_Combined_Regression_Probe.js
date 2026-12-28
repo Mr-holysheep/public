@@ -97,7 +97,9 @@
         }
     };
     let previous = globalThis.__LDM_CO466_CO467_CO475_CO476_CO477_COMBINED_PROBE__;
+    let previous478 = globalThis.__LDM_CO466_CO467_CO473_CO475_CO476_CO477_CO478_COMBINED_PROBE__;
     if(typeof previous?.cleanup === "function") previous.cleanup();
+    if(typeof previous478?.cleanup === "function") previous478.cleanup();
     let startedAt = Date.now();
     let probeState = { report, cleanup, status: "running", startedAt };
     globalThis.__LDM_CO466_CO467_CO473_CO475_CO476_CO477_CO478_COMBINED_PROBE__ = probeState;
