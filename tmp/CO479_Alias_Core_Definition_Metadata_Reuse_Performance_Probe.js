@@ -55,7 +55,7 @@
                 { name: "large-shared", consumers: 32, chainDepth: 18, topology: "shared" },
                 { name: "large-disjoint", consumers: 32, chainDepth: 18, topology: "disjoint" }
             ],
-            mutation: "Assign only consumer[0].style.color between two branch variables through the MAIN CSSRule style Proxy; all other Use-sites remain unchanged.",
+            mutation: "After a per-fixture Document Sheet Mapping commit, assign only consumer[0].style.color between two branch variables through the MAIN CSSRule style Proxy; all other Use-sites remain unchanged.",
             primaryMetric: "median root-alias-color-dependency phase duration",
             secondaryMetrics: [
                 "root-alias-non-color-dependency phase duration",
@@ -169,6 +169,34 @@
         }));
         let result = await waitUntil(() => response, 1000);
         window.removeEventListener(responseEventName, handler);
+        return result;
+    };
+
+    let requestDocumentMappingSync = async requestId => {
+        let response = null;
+        let handler = event => {
+            if(event.target !== window || event.currentTarget !== window ||
+                event.bubbles !== false || event.composed !== false ||
+                typeof event.detail !== "string") return;
+            let payload;
+            try { payload = JSON.parse(event.detail); } catch(error) { return; }
+            if(payload?.channel === "ldm-document-sheet-map-v1" &&
+                payload.type === "document-map-committed" &&
+                payload.requestId === requestId) response = payload;
+        };
+        window.addEventListener("ldm-document-sheet-map-v1-event", handler);
+        window.dispatchEvent(new CustomEvent("ldm-document-sheet-map-v1-event", {
+            detail: JSON.stringify({
+                channel: "ldm-document-sheet-map-v1",
+                protocol: 1,
+                type: "document-map-start-request",
+                requestId
+            }),
+            bubbles: false,
+            composed: false
+        }));
+        let result = await waitUntil(() => response, 3000, 20);
+        window.removeEventListener("ldm-document-sheet-map-v1-event", handler);
         return result;
     };
     let getOutputSheets = () => {
@@ -325,6 +353,21 @@
             }, 3000, 220);
             if(!settled) throw new Error("Initial Alias Output did not settle for " + scenario.name + ".");
 
+            let mappingRequestId = "CO479-MAP-" + suffix + "-" + scenario.name;
+            let mappingSync = await requestDocumentMappingSync(mappingRequestId);
+            result.documentMappingSync = mappingSync
+                ? { ok: mappingSync.ok === true, reason: mappingSync.reason || null, snapshotRevision: mappingSync.snapshotRevision ?? null }
+                : { ok: false, reason: "document-map-commit-timeout" };
+            if(mappingSync?.ok !== true) {
+                result.failureDiagnostics = {
+                    reason: "fixture-stylesheet-main-mapping-not-committed",
+                    documentMappingSync: mappingSync || null,
+                    stylesheetCount: document.styleSheets.length,
+                    fixtureStyleIndex: Array.from(document.styleSheets).indexOf(fixture.style.sheet),
+                    fixtureStyleIsConnected: fixture.style.isConnected
+                };
+                throw new Error("Document Sheet Mapping did not commit for " + scenario.name + ".");
+            }
             let previousTargetValue = settled.output.get(fixture.selectors[0]);
             let previousOutputSignature = readOutputSnapshotSignature();
             let previousComputedColors = readComputedColors(fixture);
