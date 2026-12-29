@@ -434,7 +434,7 @@
 
         report.stage = "inline-definition-value-mutation";
         let previousChildInlineValue = initial.childInline.normalizedAliasValue;
-        childHost.style.setProperty("--co493-inline-color", "rgb(68 174 225)");
+        childHost.style.setProperty("--co492-inline-color", "rgb(68 174 225)");
         let inlineDefinitionValueMutation = await waitUntil(() => {
             let site = inspectInlineUseSite(childInlineTarget, "color");
             if(!site.resolved ||
