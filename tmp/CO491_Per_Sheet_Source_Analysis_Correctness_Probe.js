@@ -19,7 +19,7 @@
         test: "CO491 Per-Sheet Source Analysis Correctness",
         expectedBuild: {
             content: "LDM-CONTENT-20261229-CO491",
-            main: "LDM-MAIN-20261229-MA34"
+            main: "LDM-MAIN-20261229-MA35"
         },
         build: { content: null, main: null },
         stage: "build-handshake",
@@ -80,16 +80,6 @@
             "Reload the extension and page, then run the probe again."
         );
         return finish();
-    }
-    try {
-        let diagnostic = globalThis.__LDM_MAIN_MUTATION_INSTALL_DIAGNOSTIC__;
-        report.mainMutationInstallerDiagnostic = diagnostic
-            ? JSON.parse(JSON.stringify(diagnostic))
-            : null;
-    } catch(error) {
-        report.mainMutationInstallerDiagnostic = {
-            readError: String(error)
-        };
     }
     if(!document.body ||
         typeof CSSStyleSheet !== "function" ||
@@ -240,30 +230,6 @@
             normalizedComputedValue: normalizeColorValue(computedValue),
             resolved: !!aliasName && aliasValue !== "" && computedValue !== "" &&
                 normalizeColorValue(computedValue) === normalizeColorValue(aliasValue) };
-    };
-    let getOutputAliasName = element => {
-        let value = element?.style?.getPropertyValue("color") || "";
-        let tail = value.split("var(")[1];
-        if(!tail) return null;
-        let name = tail.split(")")[0].split(",")[0].trim();
-        return name.startsWith("--ldm-") ? name : null;
-    };
-    let inspectInlineAliasScope = (element, root, aliasName) => {
-        if(!element) return null;
-        let computed = getComputedStyle(element);
-        let rules = aliasName ? getOutputRules(root).filter(rule =>
-            rule.style.getPropertyValue(aliasName).trim() !== ""
-        ).map(rule => ({
-            selector: rule.selectorText || rule.keyText || null,
-            value: rule.style.getPropertyValue(aliasName).trim()
-        })) : [];
-        return {
-            inlineOriginalValue: element.style.getPropertyValue("--co491-inline-color").trim(),
-            computedOriginalValue: computed.getPropertyValue("--co491-inline-color").trim(),
-            inlineAliasValue: aliasName ? element.style.getPropertyValue(aliasName).trim() : "",
-            computedAliasValue: aliasName ? computed.getPropertyValue(aliasName).trim() : "",
-            outputAliasDefinitions: rules
-        };
     };
 
     let addAdoptedSheet = (root, sheet) => {
@@ -467,81 +433,6 @@
         };
 
         report.stage = "color-dependency-mutation";
-        let observedSheetDirtyBatches = [];
-        let sheetDirtyBatchHandler = event => {
-            if(event.target !== window || event.currentTarget !== window || typeof event.detail !== "string") return;
-            try {
-                let payload = JSON.parse(event.detail);
-                if(payload.channel === "ldm-sheet-dirty-v1" &&
-                    payload.type === "sheet-dirty-batch" &&
-                    Array.isArray(payload.entries)) {
-                    observedSheetDirtyBatches.push({
-                        batchId: payload.batchId || null,
-                        entries: payload.entries.map(entry => ({
-                            sheetID: entry.sheetID,
-                            dirtyRevision: entry.dirtyRevision,
-                            identityGeneration: entry.identityGeneration,
-                            structureChanged: entry.structureChanged,
-                            fullReplacement: entry.fullReplacement,
-                            ruleMutations: entry.ruleMutations
-                        }))
-                    });
-                }
-            } catch(error) {}
-        };
-        window.addEventListener("ldm-sheet-dirty-v1-event", sheetDirtyBatchHandler);
-        let findPrototypeDescriptor = (prototype, property) => {
-            let current = prototype;
-            while(current) {
-                let descriptor = Object.getOwnPropertyDescriptor(current, property);
-                if(descriptor) return {
-                    owner: current.constructor?.name || null,
-                    getterSource: typeof descriptor.get === "function"
-                        ? Function.prototype.toString.call(descriptor.get).slice(0, 1800)
-                        : null,
-                    valueSource: typeof descriptor.value === "function"
-                        ? Function.prototype.toString.call(descriptor.value).slice(0, 1800)
-                        : null
-                };
-                current = Object.getPrototypeOf(current);
-            }
-            return null;
-        };
-        let cssRuleStyleDescriptor = findPrototypeDescriptor(CSSStyleRule.prototype, "style");
-        let cssStyleSetPropertyDescriptor = findPrototypeDescriptor(CSSStyleDeclaration.prototype, "setProperty");
-        let cssStyleRemovePropertyDescriptor = findPrototypeDescriptor(CSSStyleDeclaration.prototype, "removeProperty");
-        let rootStyleObject = rootRule.style;
-        let syntheticEventStart = observedSheetDirtyBatches.length;
-        window.dispatchEvent(new CustomEvent("ldm-sheet-dirty-v1-event", {
-            detail: JSON.stringify({
-                channel: "ldm-sheet-dirty-v1",
-                protocol: 1,
-                type: "sheet-dirty-batch",
-                requestId: "co491-probe-listener-check",
-                batchId: "co491-probe-listener-check",
-                entries: []
-            }),
-            bubbles: false,
-            composed: false
-        }));
-        let syntheticDirtyListenerObserved = observedSheetDirtyBatches.length === syntheticEventStart + 1;
-        observedSheetDirtyBatches.length = 0;
-        let beforeRuleStyleText = {
-            root: rootRule.style.cssText,
-            host: hostRule.style.cssText
-        };
-        let mutationInterceptionDiagnostics = {
-            syntheticDirtyListenerObserved,
-            cssRuleStyleDescriptor,
-            cssStyleSetPropertyDescriptor,
-            cssStyleRemovePropertyDescriptor,
-            rootRuleParentStyleSheetMatches: rootRule.parentStyleSheet === sharedSheet,
-            hostRuleParentStyleSheetMatches: hostRule.parentStyleSheet === sharedSheet,
-            rootRuleParentRuleType: rootRule.parentRule?.constructor?.name || null,
-            hostRuleParentRuleType: hostRule.parentRule?.constructor?.name || null,
-            rootStylePrototypeMatches: Object.getPrototypeOf(rootStyleObject) === CSSStyleDeclaration.prototype,
-            rootStyleSetPropertySource: Function.prototype.toString.call(rootStyleObject.setProperty).slice(0, 900)
-        };
         let beforeColorSignature = signature({
             documentColor: initial.sites.documentColor,
             parentColor: initial.sites.parentColor,
@@ -563,16 +454,6 @@
                 values.childColor.aliasValue === initial.sites.childColor.aliasValue) return null;
             return { sites: current, values };
         }, 3000);
-        window.removeEventListener("ldm-sheet-dirty-v1-event", sheetDirtyBatchHandler);
-        report.colorMutationDiagnostics = {
-            beforeRuleStyleText,
-            afterRuleStyleText: {
-                root: rootRule.style.cssText,
-                host: hostRule.style.cssText
-            },
-            observedSheetDirtyBatches,
-            mutationInterceptionDiagnostics
-        };
         if(!colorMutation) throw new Error("Changing the shared Color dependency edge did not refresh all Root outputs.");
 
         report.colorDependencyMutation = colorMutation.sites;
@@ -702,7 +583,6 @@
         };
         report.corePass = Object.values(report.checks).every(Boolean);
         report.supplementalPass = Object.values(report.supplementalChecks).every(Boolean);
-        report.finalParentInheritedHostInline = finalParentInline;
         report.stage = report.corePass ? "completed" : "failed";
         report.pass = report.corePass && report.supplementalPass;
     } catch(error) {
@@ -716,16 +596,6 @@
         report.failureSnapshot = {
             rootReady: { parentRootReady, childRootReady },
             coreSites: captureCoreSites(),
-            colorMutationDiagnostics: report.colorMutationDiagnostics || {
-                rootRuleStyleText: rootRule?.style?.cssText || null,
-                hostRuleStyleText: hostRule?.style?.cssText || null,
-                observedSheetDirtyBatches: typeof observedSheetDirtyBatches === "undefined"
-                    ? []
-                    : observedSheetDirtyBatches,
-                mutationInterceptionDiagnostics: typeof mutationInterceptionDiagnostics === "undefined"
-                    ? null
-                    : mutationInterceptionDiagnostics
-            },
             parentPrivate: parentRoot && parentPrivateTarget?.isConnected
                 ? inspectUseSite(parentRoot, parentPrivateTarget, ".co491-private-consumer-" + suffix, "color")
                 : null,
@@ -738,10 +608,6 @@
             childInheritedHostInline: childInlineTarget?.isConnected
                 ? inspectInlineUseSite(childInlineTarget, "color")
                 : null,
-            parentHostInlineScope: inspectInlineAliasScope(parentHost, document, getOutputAliasName(parentInlineTarget)),
-            parentInlineTargetScope: inspectInlineAliasScope(parentInlineTarget, parentRoot, getOutputAliasName(parentInlineTarget)),
-            childHostInlineScope: inspectInlineAliasScope(childHost, parentRoot, getOutputAliasName(childInlineTarget)),
-            childInlineTargetScope: inspectInlineAliasScope(childInlineTarget, childRoot, getOutputAliasName(childInlineTarget)),
             parentOutputSheetCount: parentRoot ? getOutputSheets(parentRoot).length : 0,
             childOutputSheetCount: childRoot ? getOutputSheets(childRoot).length : 0
         };
