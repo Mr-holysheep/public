@@ -589,17 +589,18 @@
         };
         report.failureSnapshot = {
             rootReady: { parentRootReady, childRootReady },
-            documentColor: documentColorTarget?.isConnected
-                ? inspectUseSite(document, documentColorTarget, ".co491-document-color-" + suffix, "color")
+            coreSites: captureCoreSites(),
+            parentPrivate: parentRoot && parentPrivateTarget?.isConnected
+                ? inspectUseSite(parentRoot, parentPrivateTarget, ".co491-private-consumer-" + suffix, "color")
                 : null,
-            documentNonColor: documentNonColorTarget?.isConnected
-                ? inspectUseSite(document, documentNonColorTarget, ".co491-document-noncolor-" + suffix, "color")
+            childPrivate: childRoot && childPrivateTarget?.isConnected
+                ? inspectUseSite(childRoot, childPrivateTarget, ".co491-private-consumer-" + suffix, "color")
                 : null,
-            parentColor: parentRoot && parentColorTarget?.isConnected
-                ? inspectUseSite(parentRoot, parentColorTarget, ".co491-shadow-color-" + suffix, "color")
+            parentInheritedHostInline: parentInlineTarget?.isConnected
+                ? inspectInlineUseSite(parentInlineTarget, "color")
                 : null,
-            childColor: childRoot && childColorTarget?.isConnected
-                ? inspectUseSite(childRoot, childColorTarget, ".co491-shadow-color-" + suffix, "color")
+            childInheritedHostInline: childInlineTarget?.isConnected
+                ? inspectInlineUseSite(childInlineTarget, "color")
                 : null,
             parentOutputSheetCount: parentRoot ? getOutputSheets(parentRoot).length : 0,
             childOutputSheetCount: childRoot ? getOutputSheets(childRoot).length : 0
