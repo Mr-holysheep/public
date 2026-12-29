@@ -480,9 +480,57 @@
             } catch(error) {}
         };
         window.addEventListener("ldm-sheet-dirty-v1-event", sheetDirtyBatchHandler);
+        let findPrototypeDescriptor = (prototype, property) => {
+            let current = prototype;
+            while(current) {
+                let descriptor = Object.getOwnPropertyDescriptor(current, property);
+                if(descriptor) return {
+                    owner: current.constructor?.name || null,
+                    getterSource: typeof descriptor.get === "function"
+                        ? Function.prototype.toString.call(descriptor.get).slice(0, 1800)
+                        : null,
+                    valueSource: typeof descriptor.value === "function"
+                        ? Function.prototype.toString.call(descriptor.value).slice(0, 1800)
+                        : null
+                };
+                current = Object.getPrototypeOf(current);
+            }
+            return null;
+        };
+        let cssRuleStyleDescriptor = findPrototypeDescriptor(CSSStyleRule.prototype, "style");
+        let cssStyleSetPropertyDescriptor = findPrototypeDescriptor(CSSStyleDeclaration.prototype, "setProperty");
+        let cssStyleRemovePropertyDescriptor = findPrototypeDescriptor(CSSStyleDeclaration.prototype, "removeProperty");
+        let rootStyleObject = rootRule.style;
+        let syntheticEventStart = observedSheetDirtyBatches.length;
+        window.dispatchEvent(new CustomEvent("ldm-sheet-dirty-v1-event", {
+            detail: JSON.stringify({
+                channel: "ldm-sheet-dirty-v1",
+                protocol: 1,
+                type: "sheet-dirty-batch",
+                requestId: "co491-probe-listener-check",
+                batchId: "co491-probe-listener-check",
+                entries: []
+            }),
+            bubbles: false,
+            composed: false
+        }));
+        let syntheticDirtyListenerObserved = observedSheetDirtyBatches.length === syntheticEventStart + 1;
+        observedSheetDirtyBatches.length = 0;
         let beforeRuleStyleText = {
             root: rootRule.style.cssText,
             host: hostRule.style.cssText
+        };
+        let mutationInterceptionDiagnostics = {
+            syntheticDirtyListenerObserved,
+            cssRuleStyleDescriptor,
+            cssStyleSetPropertyDescriptor,
+            cssStyleRemovePropertyDescriptor,
+            rootRuleParentStyleSheetMatches: rootRule.parentStyleSheet === sharedSheet,
+            hostRuleParentStyleSheetMatches: hostRule.parentStyleSheet === sharedSheet,
+            rootRuleParentRuleType: rootRule.parentRule?.constructor?.name || null,
+            hostRuleParentRuleType: hostRule.parentRule?.constructor?.name || null,
+            rootStylePrototypeMatches: Object.getPrototypeOf(rootStyleObject) === CSSStyleDeclaration.prototype,
+            rootStyleSetPropertySource: Function.prototype.toString.call(rootStyleObject.setProperty).slice(0, 900)
         };
         let beforeColorSignature = signature({
             documentColor: initial.sites.documentColor,
@@ -512,7 +560,8 @@
                 root: rootRule.style.cssText,
                 host: hostRule.style.cssText
             },
-            observedSheetDirtyBatches
+            observedSheetDirtyBatches,
+            mutationInterceptionDiagnostics
         };
         if(!colorMutation) throw new Error("Changing the shared Color dependency edge did not refresh all Root outputs.");
 
@@ -662,7 +711,10 @@
                 hostRuleStyleText: hostRule?.style?.cssText || null,
                 observedSheetDirtyBatches: typeof observedSheetDirtyBatches === "undefined"
                     ? []
-                    : observedSheetDirtyBatches
+                    : observedSheetDirtyBatches,
+                mutationInterceptionDiagnostics: typeof mutationInterceptionDiagnostics === "undefined"
+                    ? null
+                    : mutationInterceptionDiagnostics
             },
             parentPrivate: parentRoot && parentPrivateTarget?.isConnected
                 ? inspectUseSite(parentRoot, parentPrivateTarget, ".co491-private-consumer-" + suffix, "color")
