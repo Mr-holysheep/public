@@ -173,6 +173,12 @@
             return [];
         }
     });
+    let normalizeColorValue = value => {
+        let match = String(value || "").trim().match(/^rgba?\((.*)\)$/i);
+        if(!match) return String(value || "").trim().toLowerCase();
+        let channels = match[1].replace(/,/g, " ").replace(/\s*\/\s*/g, " / ").replace(/\s+/g, " ").trim();
+        return "rgb(" + channels + ")";
+    };
     let inspectUseSite = (root, element, selector, property) => {
         let matches = getOutputRules(root).filter(rule =>
             rule.selectorText === selector &&
@@ -197,10 +203,13 @@
             aliasName,
             aliasValue,
             computedValue,
+            normalizedAliasValue: normalizeColorValue(aliasValue),
+            normalizedComputedValue: normalizeColorValue(computedValue),
             resolved: matches.length === 1 &&
                 !!aliasName &&
                 aliasValue !== "" &&
-                computedValue === aliasValue
+                computedValue !== "" &&
+                normalizeColorValue(computedValue) === normalizeColorValue(aliasValue)
         };
     };
     let getAliasDefinitionOutputCount = (root, aliasName) => aliasName
@@ -217,7 +226,10 @@
             ? computedStyle.getPropertyValue(property).trim()
             : "";
         return { outputValue, aliasName, aliasValue, computedValue,
-            resolved: !!aliasName && aliasValue !== "" && computedValue === aliasValue };
+            normalizedAliasValue: normalizeColorValue(aliasValue),
+            normalizedComputedValue: normalizeColorValue(computedValue),
+            resolved: !!aliasName && aliasValue !== "" && computedValue !== "" &&
+                normalizeColorValue(computedValue) === normalizeColorValue(aliasValue) };
     };
     let addAdoptedSheet = (root, sheet) => {
         let current = Array.from(root.adoptedStyleSheets || []);
