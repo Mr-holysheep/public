@@ -19,7 +19,7 @@
         test: "CO495 Per-Sheet Source Analysis Correctness",
         expectedBuild: {
             content: "LDM-CONTENT-20261229-CO495",
-            main: "LDM-MAIN-20261229-MA35"
+            main: "LDM-MAIN-20261230-MA36"
         },
         build: { content: null, main: null },
         stage: "build-handshake",
@@ -81,6 +81,33 @@
         );
         return finish();
     }
+    let wrapperDiagnosticRequestId = "CO495-MAIN-WRAPPER-" + Date.now();
+    let wrapperDiagnosticResponse = null;
+    let wrapperDiagnosticHandler = event => {
+        if(event.target !== window || event.currentTarget !== window || typeof event.detail !== "string") return;
+        try {
+            let payload = JSON.parse(event.detail);
+            if(payload?.channel === "ldm-cssom-wrapper-diagnostic-v1" &&
+                payload.type === "snapshot" &&
+                payload.requestId === wrapperDiagnosticRequestId) {
+                wrapperDiagnosticResponse = payload;
+            }
+        } catch(error) {}
+    };
+    window.addEventListener("ldm-cssom-wrapper-diagnostic-v1-event", wrapperDiagnosticHandler);
+    window.dispatchEvent(new CustomEvent("ldm-cssom-wrapper-diagnostic-v1-query-event", {
+        detail: JSON.stringify({
+            channel: "ldm-cssom-wrapper-diagnostic-v1",
+            protocol: 1,
+            type: "snapshot-request",
+            requestId: wrapperDiagnosticRequestId
+        }),
+        bubbles: false,
+        composed: false
+    }));
+    report.mainWrapperInstallationDiagnostic = await waitUntil(() => wrapperDiagnosticResponse, 1000);
+    window.removeEventListener("ldm-cssom-wrapper-diagnostic-v1-event", wrapperDiagnosticHandler);
+
     if(!document.body ||
         typeof CSSStyleSheet !== "function" ||
         !("adoptedStyleSheets" in document)) {
