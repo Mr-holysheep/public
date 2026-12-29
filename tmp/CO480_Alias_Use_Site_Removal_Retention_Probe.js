@@ -286,24 +286,6 @@
             fallbackStableWaitUsed: !diagnosticBefore
         };
     };
-    let waitForDefinitionState = async (root, alias, inlineElements, expectedUseSite, selector, property) =>
-        waitUntilStable(() => {
-            let useMatches = selector ? getCSSOMUseSite(root, selector, property) : [];
-            let inlineValue = inlineElements?.[0]?.style?.getPropertyValue(property)?.trim() || "";
-            let inlineAlias = extractAlias(inlineValue);
-            let useExists = selector ? useMatches.length > 0 : !!inlineAlias;
-            if(useExists !== expectedUseSite) return null;
-            let definitions = getDefinitionRecords(root, alias, inlineElements);
-            if(!definitions.length) return null;
-            return {
-                signature: definitionSignature(definitions) + "|" +
-                    (selector ? useMatches.map(item => item.value).join("|") : inlineValue),
-                definitions,
-                useMatches,
-                inlineValue,
-                inlineAlias
-            };
-        }, 3000, 220);
     let removeCSSOMDeclaration = async (root, sourceStyle, selector, property) => {
         let sourceRule = Array.from(sourceStyle.sheet?.cssRules || [])
             .find(rule => rule.selectorText === selector);
@@ -334,7 +316,7 @@
                 useMatches,
                 inlineValue
             };
-        }, 3000, 500);
+        }, 3000, 700);
         return {
             trigger,
             stable,
@@ -710,6 +692,12 @@
                     useB
                 };
             }, 3000, 220);
+            nestedSection.checks.firstRemovalDirtyBatchObserved = !!mutationA.dirtyBatch;
+            nestedSection.checks.firstRemovalIsSingleDeclaration =
+                mutationA.dirtyBatch?.entries.some(entry =>
+                    entry.ruleMutations.length === 1 &&
+                    entry.ruleMutations[0].kind === "declaration"
+                ) === true;
             nestedSection.checks.firstDescendantUseSiteRemoved = !!afterA;
             nestedSection.checks.siblingDescendantUseSiteRetained =
                 !!afterA?.useB?.length;
@@ -764,6 +752,12 @@
                     definitionsByAlias
                 };
             }, 3000, 220);
+            nestedSection.checks.finalRemovalDirtyBatchObserved = !!mutationB.dirtyBatch;
+            nestedSection.checks.finalRemovalIsSingleDeclaration =
+                mutationB.dirtyBatch?.entries.some(entry =>
+                    entry.ruleMutations.length === 1 &&
+                    entry.ruleMutations[0].kind === "declaration"
+                ) === true;
             nestedSection.checks.finalDescendantUseSiteRemoved = !!afterB;
             nestedSection.checks.documentDefinitionRetainedAfterFinalDemandWithdrawal =
                 !!afterB && nestedInitial.aliases.every(alias =>
