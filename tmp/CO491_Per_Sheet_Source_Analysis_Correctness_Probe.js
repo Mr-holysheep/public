@@ -1,0 +1,568 @@
+// Preparation: in the LDM Content isolated world, run:
+// globalThis.__LDMSetShadowRootProcessingEnabled(true)
+// Then run this probe in the DevTools Main World Console.
+// Verifies CO491 Per-Sheet Source Analysis correctness across Document / nested ShadowRoots.
+// No timing or performance assertions are included.
+// Requires Content CO491 and MAIN MA33. Build IDs are checked before fixture creation.
+(async () => {
+    let waitUntil = async (callback, timeout = 3000) => {
+        timeout = Math.min(Math.max(timeout, 0), 3000);
+        let deadline = Date.now() + timeout;
+        while(Date.now() <= deadline) {
+            let result = callback();
+            if(result) return result;
+            await new Promise(resolve => setTimeout(resolve, 40));
+        }
+        return null;
+    };
+    let report = {
+        test: "CO491 Per-Sheet Source Analysis Correctness",
+        expectedBuild: {
+            content: "LDM-CONTENT-20261229-CO491",
+            main: "LDM-MAIN-20261228-MA33"
+        },
+        build: { content: null, main: null },
+        stage: "build-handshake",
+        pass: false,
+        checks: {},
+        error: null
+    };
+    let finish = () => {
+        report.finishedAt = Date.now();
+        console.log("[LDM CO491 SOURCE ANALYSIS CORRECTNESS]", report);
+        console.log(report.pass
+            ? "[LDM CO491 SOURCE ANALYSIS CORRECTNESS] ALL PASS"
+            : "[LDM CO491 SOURCE ANALYSIS CORRECTNESS] HAS FAILURES");
+        return report;
+    };
+    let requestId = "CO491-SOURCE-ANALYSIS-" + Date.now();
+    let contentResponse = null;
+    let mainResponse = null;
+    let buildHandler = event => {
+        if(event.target !== window || event.currentTarget !== window || typeof event.detail !== "string") return;
+        try {
+            let payload = JSON.parse(event.detail);
+            if(payload.requestId === requestId) {
+                if(event.type === "ldm-content-build-id-response-v1-event") contentResponse = payload;
+                if(event.type === "ldm-main-build-id-response-v1-event") mainResponse = payload;
+            }
+        } catch(error) {}
+    };
+    window.addEventListener("ldm-content-build-id-response-v1-event", buildHandler);
+    window.addEventListener("ldm-main-build-id-response-v1-event", buildHandler);
+    window.dispatchEvent(new CustomEvent("ldm-content-build-id-query-v1-event", {
+        detail: requestId,
+        bubbles: false,
+        composed: false
+    }));
+    window.dispatchEvent(new CustomEvent("ldm-main-build-id-query-v1-event", {
+        detail: requestId,
+        bubbles: false,
+        composed: false
+    }));
+    let handshake = await waitUntil(() => contentResponse && mainResponse, 1000);
+    window.removeEventListener("ldm-content-build-id-response-v1-event", buildHandler);
+    window.removeEventListener("ldm-main-build-id-response-v1-event", buildHandler);
+    report.build = {
+        content: contentResponse?.buildId || "(no response)",
+        main: mainResponse?.buildId || "(no response)"
+    };
+    if(!handshake ||
+        report.build.content !== report.expectedBuild.content ||
+        report.build.main !== report.expectedBuild.main) {
+        report.error = "Build ID mismatch";
+        alert(
+            "[LDM CO491 Source Analysis Correctness] Build ID mismatch.\n" +
+            "Expected Content: " + report.expectedBuild.content + "\n" +
+            "Actual Content: " + report.build.content + "\n" +
+            "Expected MAIN: " + report.expectedBuild.main + "\n" +
+            "Actual MAIN: " + report.build.main + "\n" +
+            "Reload the extension and page, then run the probe again."
+        );
+        return finish();
+    }
+    if(!document.body ||
+        typeof CSSStyleSheet !== "function" ||
+        !("adoptedStyleSheets" in document)) {
+        report.stage = "fixture-support";
+        report.error = "Document body, Constructed Stylesheet, or adoptedStyleSheets support unavailable.";
+        return finish();
+    }
+
+    let previous = globalThis.__LDM_CO491_SOURCE_ANALYSIS_CORRECTNESS__;
+    if(typeof previous?.cleanup === "function") previous.cleanup();
+
+    let suffix = Date.now().toString(36);
+    let sharedSheet = null;
+    let privateSheetA = null;
+    let privateSheetB = null;
+    let rootRule = null;
+    let hostRule = null;
+    let documentHost = null;
+    let parentHost = null;
+    let childHost = null;
+    let parentRoot = null;
+    let childRoot = null;
+    let documentColorTarget = null;
+    let documentNonColorTarget = null;
+    let documentLateTarget = null;
+    let parentColorTarget = null;
+    let parentNonColorTarget = null;
+    let parentPrivateTarget = null;
+    let parentLateTarget = null;
+    let childColorTarget = null;
+    let childNonColorTarget = null;
+    let childPrivateTarget = null;
+    let childLateTarget = null;
+    let documentRootReady = false;
+    let parentRootReady = false;
+    let childRootReady = false;
+    let documentRootReadyHandler = null;
+    let parentRootReadyHandler = null;
+    let childRootReadyHandler = null;
+    let state = null;
+
+    let rootReadyHandler = (host, setter) => event => {
+        if(event.target !== host || event.currentTarget !== host || typeof event.detail !== "string") return;
+        try {
+            let payload = JSON.parse(event.detail);
+            if(payload.kind === "root-ready" && payload.mode === "open") setter(true);
+        } catch(error) {}
+    };
+    let isOutputSheet = sheet => {
+        try {
+            let marker = sheet.cssRules?.[0]?.style
+                ?.getPropertyValue("--ldm-output-sheet-marker")?.trim() || "";
+            return marker.startsWith("ldm-output-sheet-v1-");
+        } catch(error) {
+            return false;
+        }
+    };
+    let getOutputSheets = root => {
+        let candidates = [];
+        let result = [];
+        let seen = new Set();
+        if(root === document) {
+            try { candidates.push(...Array.from(document.styleSheets || [])); } catch(error) {}
+            try { candidates.push(...Array.from(document.adoptedStyleSheets || [])); } catch(error) {}
+        } else {
+            try { candidates.push(...Array.from(root?.adoptedStyleSheets || [])); } catch(error) {}
+        }
+        for(let sheet of candidates) {
+            if(seen.has(sheet)) continue;
+            seen.add(sheet);
+            if(isOutputSheet(sheet)) result.push(sheet);
+        }
+        return result;
+    };
+    let collectStyleRules = (rules, target = []) => {
+        for(let rule of Array.from(rules || [])) {
+            if(rule?.style &&
+                (typeof rule.selectorText === "string" || typeof rule.keyText === "string")) {
+                target.push(rule);
+            }
+            try {
+                if(rule?.cssRules?.length) collectStyleRules(rule.cssRules, target);
+            } catch(error) {}
+        }
+        return target;
+    };
+    let getOutputRules = root => getOutputSheets(root).flatMap(sheet => {
+        try {
+            return collectStyleRules(Array.from(sheet.cssRules || []).slice(1));
+        } catch(error) {
+            return [];
+        }
+    });
+    let inspectUseSite = (root, element, selector, property) => {
+        let matches = getOutputRules(root).filter(rule =>
+            rule.selectorText === selector &&
+            rule.style.getPropertyValue(property).trim() !== ""
+        );
+        let outputValue = matches.length === 1
+            ? matches[0].style.getPropertyValue(property).trim()
+            : "";
+        let aliasName = outputValue.match(/var\(\s*(--ldm-[\w-]+)/)?.[1] || null;
+        let computedStyle = element ? getComputedStyle(element) : null;
+        let aliasValue = aliasName && computedStyle
+            ? computedStyle.getPropertyValue(aliasName).trim()
+            : "";
+        let computedValue = computedStyle
+            ? computedStyle.getPropertyValue(property).trim()
+            : "";
+        return {
+            selector,
+            property,
+            outputRuleCount: matches.length,
+            outputValue,
+            aliasName,
+            aliasValue,
+            computedValue,
+            resolved: matches.length === 1 &&
+                !!aliasName &&
+                aliasValue !== "" &&
+                computedValue === aliasValue
+        };
+    };
+    let addAdoptedSheet = (root, sheet) => {
+        let current = Array.from(root.adoptedStyleSheets || []);
+        if(!current.includes(sheet)) root.adoptedStyleSheets = [...current, sheet];
+    };
+    let findStyleRule = (sheet, selector) =>
+        Array.from(sheet?.cssRules || []).find(rule => rule?.selectorText === selector) || null;
+    let captureCoreSites = () => ({
+        documentColor: inspectUseSite(document, documentColorTarget,
+            ".co491-document-color-" + suffix, "color"),
+        documentNonColor: inspectUseSite(document, documentNonColorTarget,
+            ".co491-document-noncolor-" + suffix, "color"),
+        parentColor: inspectUseSite(parentRoot, parentColorTarget,
+            ".co491-shadow-color-" + suffix, "color"),
+        parentNonColor: inspectUseSite(parentRoot, parentNonColorTarget,
+            ".co491-shadow-noncolor-" + suffix, "color"),
+        childColor: inspectUseSite(childRoot, childColorTarget,
+            ".co491-shadow-color-" + suffix, "color"),
+        childNonColor: inspectUseSite(childRoot, childNonColorTarget,
+            ".co491-shadow-noncolor-" + suffix, "color")
+    });
+    let coreSitesResolved = sites => Object.values(sites).every(site => site.resolved);
+    let signature = sites => JSON.stringify(Object.values(sites).map(site => site.aliasValue));
+    let cleanup = () => {
+        try {
+            if(documentRootReadyHandler) documentHost?.removeEventListener("ldm-root-v1-root-ready", documentRootReadyHandler);
+            if(parentRootReadyHandler) parentHost?.removeEventListener("ldm-root-v1-root-ready", parentRootReadyHandler);
+            if(childRootReadyHandler) childHost?.removeEventListener("ldm-root-v1-root-ready", childRootReadyHandler);
+        } catch(error) {}
+        try {
+            if(sharedSheet && Array.isArray(document.adoptedStyleSheets)) {
+                document.adoptedStyleSheets = Array.from(document.adoptedStyleSheets)
+                    .filter(sheet => sheet !== sharedSheet);
+            }
+        } catch(error) {}
+        try { documentHost?.remove(); } catch(error) {}
+        try { parentHost?.remove(); } catch(error) {}
+        if(state) state.cleaned = true;
+    };
+
+    state = {
+        suffix,
+        report,
+        sharedSheet: null,
+        privateSheetA: null,
+        privateSheetB: null,
+        documentHost: null,
+        parentHost: null,
+        childHost: null,
+        documentRoot: document,
+        parentRoot: null,
+        childRoot: null,
+        cleanup
+    };
+    globalThis.__LDM_CO491_SOURCE_ANALYSIS_CORRECTNESS__ = state;
+
+    try {
+        report.stage = "fixture-setup";
+        documentHost = document.createElement("div");
+        documentHost.className = "co491-document-host-" + suffix;
+        documentColorTarget = document.createElement("div");
+        documentColorTarget.className = "co491-document-color-" + suffix;
+        documentNonColorTarget = document.createElement("div");
+        documentNonColorTarget.className = "co491-document-noncolor-" + suffix;
+        documentLateTarget = document.createElement("div");
+        documentLateTarget.className = "co491-late-consumer-" + suffix;
+
+        parentHost = document.createElement("div");
+        parentHost.className = "co491-parent-host-" + suffix;
+        childHost = document.createElement("div");
+        childHost.className = "co491-child-host-" + suffix;
+
+        parentColorTarget = document.createElement("div");
+        parentColorTarget.className = "co491-shadow-color-" + suffix;
+        parentNonColorTarget = document.createElement("div");
+        parentNonColorTarget.className = "co491-shadow-noncolor-" + suffix;
+        parentPrivateTarget = document.createElement("div");
+        parentPrivateTarget.className = "co491-private-consumer-" + suffix;
+        parentLateTarget = document.createElement("div");
+        parentLateTarget.className = "co491-late-consumer-" + suffix;
+
+        childColorTarget = document.createElement("div");
+        childColorTarget.className = "co491-shadow-color-" + suffix;
+        childNonColorTarget = document.createElement("div");
+        childNonColorTarget.className = "co491-shadow-noncolor-" + suffix;
+        childPrivateTarget = document.createElement("div");
+        childPrivateTarget.className = "co491-private-consumer-" + suffix;
+        childLateTarget = document.createElement("div");
+        childLateTarget.className = "co491-late-consumer-" + suffix;
+
+        sharedSheet = new CSSStyleSheet();
+        sharedSheet.replaceSync([
+            ":root {",
+            "  --co491-shared-primary: rgb(35 100 165);",
+            "  --co491-shared-alternate: rgb(25 155 90);",
+            "  --co491-shared-bridge: var(--co491-shared-primary);",
+            "  --co491-shared-channel: 24 76 132;",
+            "  --co491-shared-channel-bridge: var(--co491-shared-channel);",
+            "  --co491-shared-channel-alt: 18 145 82;",
+            "  --co491-shared-channel-alt-bridge: var(--co491-shared-channel-alt);",
+            "  --co491-shared-channel-color: rgb(var(--co491-shared-channel-bridge));",
+            "  --co491-shared-channel-color-alt: rgb(var(--co491-shared-channel-alt-bridge));",
+            "  --co491-shared-channel-color-bridge: var(--co491-shared-channel-color);",
+            "}",
+            ":host {",
+            "  --co491-shared-primary: rgb(145 65 95);",
+            "  --co491-shared-alternate: rgb(180 130 35);",
+            "  --co491-shared-bridge: var(--co491-shared-primary);",
+            "  --co491-shared-channel: 110 45 75;",
+            "  --co491-shared-channel-bridge: var(--co491-shared-channel);",
+            "  --co491-shared-channel-alt: 145 35 105;",
+            "  --co491-shared-channel-alt-bridge: var(--co491-shared-channel-alt);",
+            "  --co491-shared-channel-color: rgb(var(--co491-shared-channel-bridge));",
+            "  --co491-shared-channel-color-alt: rgb(var(--co491-shared-channel-alt-bridge));",
+            "  --co491-shared-channel-color-bridge: var(--co491-shared-channel-color);",
+            "}",
+            ".co491-document-color-" + suffix + " { color: var(--co491-shared-bridge); }",
+            ".co491-document-noncolor-" + suffix + " { color: var(--co491-shared-channel-color-bridge); }",
+            ".co491-shadow-color-" + suffix + " { color: var(--co491-shared-bridge); }",
+            ".co491-shadow-noncolor-" + suffix + " { color: var(--co491-shared-channel-color-bridge); }",
+            ".co491-late-consumer-" + suffix + " { color: var(--co491-late-color); }"
+        ].join("\n"));
+        privateSheetA = new CSSStyleSheet();
+        privateSheetA.replaceSync(
+            ":host { --co491-private-color: rgb(32 142 84); }" +
+            ".co491-private-consumer-" + suffix + " { color: var(--co491-private-color); }"
+        );
+        privateSheetB = new CSSStyleSheet();
+        privateSheetB.replaceSync(
+            ":host { --co491-private-color: rgb(178 92 35); }" +
+            ".co491-private-consumer-" + suffix + " { color: var(--co491-private-color); }"
+        );
+
+        rootRule = findStyleRule(sharedSheet, ":root");
+        hostRule = findStyleRule(sharedSheet, ":host");
+        if(!rootRule || !hostRule) throw new Error("Shared Sheet :root / :host source Rules were not created.");
+
+        document.body.append(documentHost, documentColorTarget, documentNonColorTarget, documentLateTarget, parentHost);
+        documentHost.append(document.createTextNode("CO491 Document host"));
+
+        documentRootReadyHandler = rootReadyHandler(documentHost, value => documentRootReady = value);
+        parentRootReadyHandler = rootReadyHandler(parentHost, value => parentRootReady = value);
+        childRootReadyHandler = rootReadyHandler(childHost, value => childRootReady = value);
+        documentHost.addEventListener("ldm-root-v1-root-ready", documentRootReadyHandler);
+
+        document.adoptedStyleSheets = [
+            ...Array.from(document.adoptedStyleSheets || []),
+            sharedSheet
+        ];
+
+        parentHost.addEventListener("ldm-root-v1-root-ready", parentRootReadyHandler);
+        parentRoot = parentHost.attachShadow({ mode: "open" });
+        parentRoot.append(parentColorTarget, parentNonColorTarget, parentPrivateTarget, parentLateTarget, childHost);
+
+        childHost.addEventListener("ldm-root-v1-root-ready", childRootReadyHandler);
+        childRoot = childHost.attachShadow({ mode: "open" });
+        childRoot.append(childColorTarget, childNonColorTarget, childPrivateTarget, childLateTarget);
+
+        addAdoptedSheet(parentRoot, sharedSheet);
+        addAdoptedSheet(parentRoot, privateSheetA);
+        addAdoptedSheet(childRoot, sharedSheet);
+        addAdoptedSheet(childRoot, privateSheetB);
+
+        state.sharedSheet = sharedSheet;
+        state.privateSheetA = privateSheetA;
+        state.privateSheetB = privateSheetB;
+        state.documentHost = documentHost;
+        state.parentHost = parentHost;
+        state.childHost = childHost;
+        state.parentRoot = parentRoot;
+        state.childRoot = childRoot;
+
+        report.stage = "root-ready";
+        let rootsReady = await waitUntil(
+            () => parentRootReady && childRootReady,
+            3000
+        );
+        if(!rootsReady) throw new Error("Parent / Child ShadowRoot registration did not become ready.");
+
+        report.stage = "initial-output";
+        let initial = await waitUntil(() => {
+            let sites = captureCoreSites();
+            let parentPrivate = inspectUseSite(parentRoot, parentPrivateTarget,
+                ".co491-private-consumer-" + suffix, "color");
+            let childPrivate = inspectUseSite(childRoot, childPrivateTarget,
+                ".co491-private-consumer-" + suffix, "color");
+            if(!coreSitesResolved(sites) || !parentPrivate.resolved || !childPrivate.resolved) return null;
+            return { sites, parentPrivate, childPrivate };
+        }, 3000);
+        if(!initial) throw new Error("Initial Document / nested ShadowRoot Color and Non-Color outputs did not resolve.");
+
+        report.initial = {
+            sharedSheetAdoptedByDocument: Array.from(document.adoptedStyleSheets || []).includes(sharedSheet),
+            sharedSheetAdoptedByParentRoot: Array.from(parentRoot.adoptedStyleSheets || []).includes(sharedSheet),
+            sharedSheetAdoptedByChildRoot: Array.from(childRoot.adoptedStyleSheets || []).includes(sharedSheet),
+            coreSites: initial.sites,
+            parentPrivate: initial.parentPrivate,
+            childPrivate: initial.childPrivate
+        };
+
+        report.stage = "color-dependency-mutation";
+        let beforeColorSignature = signature({
+            documentColor: initial.sites.documentColor,
+            parentColor: initial.sites.parentColor,
+            childColor: initial.sites.childColor
+        });
+        rootRule.style.setProperty("--co491-shared-bridge", "var(--co491-shared-alternate)");
+        hostRule.style.setProperty("--co491-shared-bridge", "var(--co491-shared-alternate)");
+        let colorMutation = await waitUntil(() => {
+            let current = captureCoreSites();
+            let values = {
+                documentColor: current.documentColor,
+                parentColor: current.parentColor,
+                childColor: current.childColor
+            };
+            if(!Object.values(values).every(site => site.resolved)) return null;
+            if(signature(values) === beforeColorSignature) return null;
+            if(values.documentColor.aliasValue === initial.sites.documentColor.aliasValue ||
+                values.parentColor.aliasValue === initial.sites.parentColor.aliasValue ||
+                values.childColor.aliasValue === initial.sites.childColor.aliasValue) return null;
+            return { sites: current, values };
+        }, 3000);
+        if(!colorMutation) throw new Error("Changing the shared Color dependency edge did not refresh all Root outputs.");
+
+        report.colorDependencyMutation = colorMutation.sites;
+
+        report.stage = "noncolor-dependency-mutation";
+        let beforeNonColorSignature = signature({
+            documentNonColor: colorMutation.sites.documentNonColor,
+            parentNonColor: colorMutation.sites.parentNonColor,
+            childNonColor: colorMutation.sites.childNonColor
+        });
+        rootRule.style.setProperty(
+            "--co491-shared-channel-color-bridge",
+            "var(--co491-shared-channel-color-alt)"
+        );
+        hostRule.style.setProperty(
+            "--co491-shared-channel-color-bridge",
+            "var(--co491-shared-channel-color-alt)"
+        );
+        let nonColorMutation = await waitUntil(() => {
+            let current = captureCoreSites();
+            let values = {
+                documentNonColor: current.documentNonColor,
+                parentNonColor: current.parentNonColor,
+                childNonColor: current.childNonColor
+            };
+            if(!Object.values(values).every(site => site.resolved)) return null;
+            if(signature(values) === beforeNonColorSignature) return null;
+            if(values.documentNonColor.aliasValue === colorMutation.sites.documentNonColor.aliasValue ||
+                values.parentNonColor.aliasValue === colorMutation.sites.parentNonColor.aliasValue ||
+                values.childNonColor.aliasValue === colorMutation.sites.childNonColor.aliasValue) return null;
+            return { sites: current, values };
+        }, 3000);
+        if(!nonColorMutation) throw new Error("Changing the Non-Color reverse dependency edge did not refresh all Root outputs.");
+
+        report.nonColorDependencyMutation = nonColorMutation.sites;
+
+        report.stage = "declaration-addition";
+        rootRule.style.setProperty("--co491-late-color", "rgb(64 112 180)");
+        hostRule.style.setProperty("--co491-late-color", "rgb(173 74 93)");
+        let lateAdded = await waitUntil(() => {
+            let documentSite = inspectUseSite(document, documentLateTarget,
+                ".co491-late-consumer-" + suffix, "color");
+            let parentSite = inspectUseSite(parentRoot, parentLateTarget,
+                ".co491-late-consumer-" + suffix, "color");
+            let childSite = inspectUseSite(childRoot, childLateTarget,
+                ".co491-late-consumer-" + suffix, "color");
+            if(!documentSite.resolved || !parentSite.resolved || !childSite.resolved) return null;
+            return { documentSite, parentSite, childSite };
+        }, 3000);
+        if(!lateAdded) throw new Error("Adding a new Custom Property Declaration did not create valid outputs in all Root scopes.");
+        report.declarationAddition = lateAdded;
+
+        report.stage = "declaration-removal";
+        rootRule.style.removeProperty("--co491-late-color");
+        hostRule.style.removeProperty("--co491-late-color");
+        let lateRemoved = await waitUntil(() => {
+            let documentSite = inspectUseSite(document, documentLateTarget,
+                ".co491-late-consumer-" + suffix, "color");
+            let parentSite = inspectUseSite(parentRoot, parentLateTarget,
+                ".co491-late-consumer-" + suffix, "color");
+            let childSite = inspectUseSite(childRoot, childLateTarget,
+                ".co491-late-consumer-" + suffix, "color");
+            if(documentSite.resolved || parentSite.resolved || childSite.resolved) return null;
+            return { documentSite, parentSite, childSite };
+        }, 3000);
+        if(!lateRemoved) throw new Error("Removing the Custom Property Declaration left a resolved alias output in one or more Roots.");
+        report.declarationRemoval = lateRemoved;
+
+        report.stage = "final-assertions";
+        report.checks = {
+            buildIdsMatch:
+                report.build.content === report.expectedBuild.content &&
+                report.build.main === report.expectedBuild.main,
+            parentAndChildRootsReady: rootsReady,
+            sharedSheetAdoptedAcrossAllScopes:
+                report.initial.sharedSheetAdoptedByDocument &&
+                report.initial.sharedSheetAdoptedByParentRoot &&
+                report.initial.sharedSheetAdoptedByChildRoot,
+            documentColorAndNonColorInitiallyResolved:
+                initial.sites.documentColor.resolved &&
+                initial.sites.documentNonColor.resolved,
+            parentShadowRootColorAndNonColorInitiallyResolved:
+                initial.sites.parentColor.resolved &&
+                initial.sites.parentNonColor.resolved,
+            childShadowRootColorAndNonColorInitiallyResolved:
+                initial.sites.childColor.resolved &&
+                initial.sites.childNonColor.resolved,
+            rootLocalSameNameDefinitionsRemainIsolated:
+                initial.parentPrivate.resolved &&
+                initial.childPrivate.resolved &&
+                initial.parentPrivate.aliasValue !== initial.childPrivate.aliasValue,
+            colorDependencyMutationUpdatedDocumentAndBothShadowRoots:
+                colorMutation.values.documentColor.aliasValue !== initial.sites.documentColor.aliasValue &&
+                colorMutation.values.parentColor.aliasValue !== initial.sites.parentColor.aliasValue &&
+                colorMutation.values.childColor.aliasValue !== initial.sites.childColor.aliasValue,
+            nonColorDependencyMutationUpdatedDocumentAndBothShadowRoots:
+                nonColorMutation.values.documentNonColor.aliasValue !== colorMutation.sites.documentNonColor.aliasValue &&
+                nonColorMutation.values.parentNonColor.aliasValue !== colorMutation.sites.parentNonColor.aliasValue &&
+                nonColorMutation.values.childNonColor.aliasValue !== colorMutation.sites.childNonColor.aliasValue,
+            declarationAdditionCreatedDocumentAndShadowRootOutputs:
+                lateAdded.documentSite.resolved &&
+                lateAdded.parentSite.resolved &&
+                lateAdded.childSite.resolved,
+            declarationRemovalInvalidatedDocumentAndShadowRootOutputs:
+                !lateRemoved.documentSite.resolved &&
+                !lateRemoved.parentSite.resolved &&
+                !lateRemoved.childSite.resolved
+        };
+        report.stage = Object.values(report.checks).every(Boolean) ? "completed" : "failed";
+        report.pass = report.stage === "completed";
+    } catch(error) {
+        report.failedStage = report.stage;
+        report.error = String(error);
+        report.errorDetails = {
+            name: error?.name || "Error",
+            message: String(error?.message || error),
+            stack: typeof error?.stack === "string" ? error.stack.slice(0, 2400) : null
+        };
+        report.failureSnapshot = {
+            rootReady: { parentRootReady, childRootReady },
+            documentColor: documentColorTarget?.isConnected
+                ? inspectUseSite(document, documentColorTarget, ".co491-document-color-" + suffix, "color")
+                : null,
+            documentNonColor: documentNonColorTarget?.isConnected
+                ? inspectUseSite(document, documentNonColorTarget, ".co491-document-noncolor-" + suffix, "color")
+                : null,
+            parentColor: parentRoot && parentColorTarget?.isConnected
+                ? inspectUseSite(parentRoot, parentColorTarget, ".co491-shadow-color-" + suffix, "color")
+                : null,
+            childColor: childRoot && childColorTarget?.isConnected
+                ? inspectUseSite(childRoot, childColorTarget, ".co491-shadow-color-" + suffix, "color")
+                : null,
+            parentOutputSheetCount: parentRoot ? getOutputSheets(parentRoot).length : 0,
+            childOutputSheetCount: childRoot ? getOutputSheets(childRoot).length : 0
+        };
+        report.stage = "failed";
+        report.pass = false;
+    }
+    state.report = report;
+    return finish();
+})();
