@@ -1,4 +1,4 @@
-// Run in the DevTools page Main World Console with Content CO480 and MAIN MA33.
+// Run in the DevTools page Main World Console with Content CO481 and MAIN MA33.
 (async () => {
     let waitUntil = async (callback, timeout = 3000, interval = 30) => {
         let deadline = Date.now() + Math.min(Math.max(timeout, 0), 3000);
@@ -30,7 +30,7 @@
     };
     let suffix = Date.now().toString(36);
     let expectedBuild = {
-        content: "LDM-CONTENT-20261228-CO480",
+        content: "LDM-CONTENT-20261229-CO481",
         main: "LDM-MAIN-20261228-MA33"
     };
     let report = {
@@ -357,7 +357,7 @@
                 "Actual Content: " + report.build.content + "\n" +
                 "Expected MAIN: " + expectedBuild.main + "\n" +
                 "Actual MAIN: " + report.build.main + "\n" +
-                "Load the matching Content CO480 and MAIN MA33 builds, refresh, then rerun."
+                "Load the matching Content CO481 and MAIN MA33 builds, refresh, then rerun."
             );
             return finish();
         }
