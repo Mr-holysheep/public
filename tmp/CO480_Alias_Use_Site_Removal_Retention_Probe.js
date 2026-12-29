@@ -363,10 +363,10 @@
         window.addEventListener("ldm-sheet-dirty-v1-event", dirtyBatchHandler);
         report.stage = "fixture-setup";
 
-        let cssomVariable = "--ldm-co480-cssom-" + suffix;
-        let inlineVariable = "--ldm-co480-inline-" + suffix;
-        let shadowVariable = "--ldm-co480-shadow-" + suffix;
-        let nestedVariable = "--ldm-co480-nested-" + suffix;
+        let cssomVariable = "--co480-cssom-" + suffix;
+        let inlineVariable = "--co480-inline-" + suffix;
+        let shadowVariable = "--co480-shadow-" + suffix;
+        let nestedVariable = "--co480-nested-" + suffix;
         let cssomSelector = ".ldm-co480-cssom-use-" + suffix;
         let localShadowSelector = ".ldm-co480-shadow-use-" + suffix;
         let nestedSelectorA = ".ldm-co480-nested-use-a-" + suffix;
