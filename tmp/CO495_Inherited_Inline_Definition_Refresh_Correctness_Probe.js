@@ -120,6 +120,8 @@
     let parentRootReadyHandler = null;
     let childRootReadyHandler = null;
     let state = null;
+    let colorMutationDirtyEvents = [];
+    let colorMutationDirtyListener = null;
 
     let rootReadyHandler = (host, setter) => event => {
         if(event.target !== host || event.currentTarget !== host || typeof event.detail !== "string") return;
@@ -258,6 +260,7 @@
         try {
             if(parentRootReadyHandler) parentHost?.removeEventListener("ldm-root-v1-root-ready", parentRootReadyHandler);
             if(childRootReadyHandler) childHost?.removeEventListener("ldm-root-v1-root-ready", childRootReadyHandler);
+            if(colorMutationDirtyListener) window.removeEventListener("ldm-sheet-dirty-v1-event", colorMutationDirtyListener);
         } catch(error) {}
         try {
             if(sharedSheet && Array.isArray(document.adoptedStyleSheets)) {
@@ -447,6 +450,17 @@
         report.inlineDefinitionValueMutation = inlineDefinitionValueMutation;
 
         report.stage = "color-dependency-mutation";
+        colorMutationDirtyEvents = [];
+        colorMutationDirtyListener = event => {
+            if(event.target !== window || event.currentTarget !== window || typeof event.detail !== "string") return;
+            try {
+                let payload = JSON.parse(event.detail);
+                if(payload?.channel === "ldm-sheet-dirty-v1" && payload?.type === "sheet-dirty-batch") {
+                    colorMutationDirtyEvents.push(payload);
+                }
+            } catch(error) {}
+        };
+        window.addEventListener("ldm-sheet-dirty-v1-event", colorMutationDirtyListener);
         let beforeColorSignature = signature({
             documentColor: initial.sites.documentColor,
             parentColor: initial.sites.parentColor,
@@ -468,6 +482,30 @@
                 values.childColor.aliasValue === initial.sites.childColor.aliasValue) return null;
             return { sites: current, values };
         }, 3000);
+        window.removeEventListener("ldm-sheet-dirty-v1-event", colorMutationDirtyListener);
+        colorMutationDirtyListener = null;
+        report.colorMutationDiagnostic = {
+            rootRuleValue: rootRule.style.getPropertyValue("--co492-shared-bridge").trim(),
+            hostRuleValue: hostRule.style.getPropertyValue("--co492-shared-bridge").trim(),
+            documentComputedBridge: getComputedStyle(documentColorTarget).getPropertyValue("--co492-shared-bridge").trim(),
+            parentComputedBridge: getComputedStyle(parentColorTarget).getPropertyValue("--co492-shared-bridge").trim(),
+            childComputedBridge: getComputedStyle(childColorTarget).getPropertyValue("--co492-shared-bridge").trim(),
+            dirtyEventCount: colorMutationDirtyEvents.length,
+            dirtyEvents: colorMutationDirtyEvents.map(payload => ({
+                batchId: payload.batchId || null,
+                entries: (payload.entries || []).map(entry => ({
+                    sheetID: entry.sheetID,
+                    dirtyRevision: entry.dirtyRevision,
+                    structureChanged: entry.structureChanged,
+                    identityGeneration: entry.identityGeneration,
+                    ruleMutations: (entry.ruleMutations || []).map(mutation => ({
+                        ruleID: mutation.ruleID,
+                        kind: mutation.kind,
+                        field: mutation.field
+                    }))
+                }))
+            }))
+        };
         if(!colorMutation) throw new Error("Changing the shared Color dependency edge did not refresh all Root outputs.");
 
         report.colorDependencyMutation = colorMutation.sites;
