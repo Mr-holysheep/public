@@ -132,6 +132,9 @@
                 let source = typeof fn === "function" ? Function.prototype.toString.call(fn) : "";
                 result.push({
                     prototype: prototype.constructor?.name || "(anonymous)",
+                    configurable: descriptor.configurable,
+                    enumerable: descriptor.enumerable,
+                    writable: descriptor.writable,
                     hasValue: typeof descriptor.value === "function",
                     hasGetter: typeof descriptor.get === "function",
                     hasSetter: typeof descriptor.set === "function",
@@ -146,16 +149,40 @@
     };
     let inspectRuleStyleInstrumentation = rule => {
         let style = rule?.style;
+        let rulePrototype = Object.getPrototypeOf(rule);
+        let stylePrototype = Object.getPrototypeOf(style);
+        let styleDescriptor = Object.getOwnPropertyDescriptor(rulePrototype, "style");
+        let setPropertyDescriptor = typeof CSSStyleDeclaration === "function"
+            ? Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "setProperty")
+            : null;
         return {
             ruleConstructor: rule?.constructor?.name || null,
+            ruleInstanceOfCSSStyleRule: typeof CSSStyleRule === "function" && rule instanceof CSSStyleRule,
             parentSheetMatchesFixture: rule?.parentStyleSheet === sharedSheet,
+            rulePrototypeIsCSSStyleRulePrototype: rulePrototype === CSSStyleRule?.prototype,
+            rulePrototypeExtensible: Object.isExtensible(rulePrototype),
+            ruleStyleDescriptorFlags: styleDescriptor ? {
+                configurable: styleDescriptor.configurable,
+                enumerable: styleDescriptor.enumerable,
+                hasGetter: typeof styleDescriptor.get === "function",
+                hasSetter: typeof styleDescriptor.set === "function"
+            } : null,
             styleConstructor: style?.constructor?.name || null,
-            stylePrototypeConstructor: Object.getPrototypeOf(style)?.constructor?.name || null,
+            styleInstanceOfCSSStyleDeclaration: typeof CSSStyleDeclaration === "function" && style instanceof CSSStyleDeclaration,
+            stylePrototypeConstructor: stylePrototype?.constructor?.name || null,
+            stylePrototypeIsCSSStyleDeclarationPrototype: stylePrototype === CSSStyleDeclaration?.prototype,
+            stylePrototypeExtensible: Object.isExtensible(stylePrototype),
+            setPropertyDescriptorFlags: setPropertyDescriptor ? {
+                configurable: setPropertyDescriptor.configurable,
+                enumerable: setPropertyDescriptor.enumerable,
+                writable: setPropertyDescriptor.writable,
+                isFunction: typeof setPropertyDescriptor.value === "function"
+            } : null,
+            declarationPrototypeChain: style ? inspectPrototypeMemberChain(style, "setProperty") : [],
             styleGetterChain: inspectPrototypeMemberChain(rule, "style"),
-            setPropertyChain: style ? inspectPrototypeMemberChain(style, "setProperty") : [],
             cssStyleDeclarationSetPropertySource:
-                typeof CSSStyleDeclaration === "function"
-                    ? Function.prototype.toString.call(CSSStyleDeclaration.prototype.setProperty).slice(0, 180)
+                setPropertyDescriptor && typeof setPropertyDescriptor.value === "function"
+                    ? Function.prototype.toString.call(setPropertyDescriptor.value).slice(0, 180)
                     : "(CSSStyleDeclaration unavailable)"
         };
     };
