@@ -561,9 +561,22 @@
             documentCSSOMSection.details = {
                 alias: cssomInitial.use.alias,
                 dirtyBatch: mutation.dirtyBatch || null,
+                immediateUseSiteMatchesAfterMutation: mutation.useMatches.map(item => ({
+                    value: item.value,
+                    selector: item.selector
+                })),
+                useSiteMatchesAfterRemovalWait: getCSSOMUseSite(document, cssomSelector, "color").map(item => ({
+                    value: item.value,
+                    selector: item.selector
+                })),
+                definitionRecordsAfterRemovalWait: getDefinitionRecords(document, cssomInitial.use.alias).map(item => ({
+                    selector: item.selector,
+                    value: item.value
+                })),
                 definitionCountBefore: cssomInitial.definitions.length,
                 definitionCountAfterRemoval: postRemoval?.definitions?.length || 0,
-                definitionCountAfterProcessStyle: general.stable?.definitions?.length || 0
+                definitionCountAfterProcessStyle: general.stable?.definitions?.length || 0,
+                useSiteCountAfterProcessStyle: general.stable?.useMatches?.length ?? null
             };
             documentCSSOMSection.pass = Object.values(documentCSSOMSection.checks).every(value => value === true);
         } catch(error) {
@@ -651,13 +664,26 @@
             shadowSection.checks.definitionIdentitySurvivesGeneralProcessStyle =
                 general.definitionIdentityPreserved;
             shadowSection.checks.useSiteRemainsRemoved =
-                !!general.stable && general.useMatches.length === 0;
+                !!general.stable && general.stable.useMatches.length === 0;
             shadowSection.details = {
                 alias: shadowInitial.use.alias,
                 dirtyBatch: mutation.dirtyBatch || null,
+                immediateUseSiteMatchesAfterMutation: mutation.useMatches.map(item => ({
+                    value: item.value,
+                    selector: item.selector
+                })),
+                useSiteMatchesAfterRemovalWait: getCSSOMUseSite(shadowLocalRoot, localShadowSelector, "color").map(item => ({
+                    value: item.value,
+                    selector: item.selector
+                })),
+                definitionRecordsAfterRemovalWait: getDefinitionRecords(shadowLocalRoot, shadowInitial.use.alias).map(item => ({
+                    selector: item.selector,
+                    value: item.value
+                })),
                 definitionCountBefore: shadowInitial.definitions.length,
                 definitionCountAfterRemoval: postRemoval?.definitions?.length || 0,
-                definitionCountAfterProcessStyle: general.stable?.definitions?.length || 0
+                definitionCountAfterProcessStyle: general.stable?.definitions?.length || 0,
+                useSiteCountAfterProcessStyle: general.stable?.useMatches?.length ?? null
             };
             shadowSection.pass = Object.values(shadowSection.checks).every(value => value === true);
         } catch(error) {
@@ -814,9 +840,9 @@
             };
             nestedSection.pass = Object.values(nestedSection.checks).every(value => value === true);
         } catch(error) {
-            if(!nestedInitial) {
+            if(!nestedInitial && !shadowInitial) {
                 nestedSection.skipped = true;
-                nestedSection.error = "SKIPPED: ShadowRoot processing is not enabled in the LDM extension.";
+                nestedSection.error = "SKIPPED: No ShadowRoot initial output was created; enable ShadowRoot processing in LDM and retry.";
             } else {
                 recordSectionError(nestedSection, error);
             }
