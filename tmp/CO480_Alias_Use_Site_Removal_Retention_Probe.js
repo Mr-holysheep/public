@@ -652,7 +652,7 @@
             shadowSection.checks.definitionOutputIdentityRetained =
                 !!postRemoval && sameDefinitionIdentity(shadowInitial.definitions, postRemoval.definitions);
             let general = await triggerAndValidateGeneralScan(
-                document,
+                shadowLocalRoot,
                 shadowInitial.use.alias,
                 [],
                 localShadowSelector,
