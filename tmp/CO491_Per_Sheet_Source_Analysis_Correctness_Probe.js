@@ -19,7 +19,7 @@
         test: "CO491 Per-Sheet Source Analysis Correctness",
         expectedBuild: {
             content: "LDM-CONTENT-20261229-CO491",
-            main: "LDM-MAIN-20261228-MA33"
+            main: "LDM-MAIN-20261229-MA34"
         },
         build: { content: null, main: null },
         stage: "build-handshake",
@@ -80,6 +80,16 @@
             "Reload the extension and page, then run the probe again."
         );
         return finish();
+    }
+    try {
+        let diagnostic = globalThis.__LDM_MAIN_MUTATION_INSTALL_DIAGNOSTIC__;
+        report.mainMutationInstallerDiagnostic = diagnostic
+            ? JSON.parse(JSON.stringify(diagnostic))
+            : null;
+    } catch(error) {
+        report.mainMutationInstallerDiagnostic = {
+            readError: String(error)
+        };
     }
     if(!document.body ||
         typeof CSSStyleSheet !== "function" ||
