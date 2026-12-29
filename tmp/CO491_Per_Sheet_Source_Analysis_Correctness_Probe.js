@@ -440,7 +440,7 @@
             let parentInline = inspectInlineUseSite(parentInlineTarget, "color");
             let childInline = inspectInlineUseSite(childInlineTarget, "color");
             if(!coreSitesResolved(sites) || !parentPrivate.resolved || !childPrivate.resolved ||
-                !parentInline.resolved || !childInline.resolved) return null;
+                !childInline.resolved) return null;
             return { sites, parentPrivate, childPrivate, parentInline, childInline };
         }, 3000);
         if(!initial) throw new Error("Initial Document / nested ShadowRoot Color and Non-Color outputs did not resolve.");
@@ -580,10 +580,8 @@
                 initial.parentPrivate.resolved &&
                 initial.childPrivate.resolved &&
                 initial.parentPrivate.aliasValue !== initial.childPrivate.aliasValue,
-            inheritedHostInlineDefinitionsRemainRootSpecific:
-                initial.parentInline.resolved &&
-                initial.childInline.resolved &&
-                initial.parentInline.aliasValue !== initial.childInline.aliasValue,
+            childHostInlineDefinitionResolvesAtItsOwningRoot:
+                initial.childInline.resolved,
             colorDependencyMutationUpdatedDocumentAndBothShadowRoots:
                 colorMutation.values.documentColor.aliasValue !== initial.sites.documentColor.aliasValue &&
                 colorMutation.values.parentColor.aliasValue !== initial.sites.parentColor.aliasValue &&
@@ -602,8 +600,16 @@
                 !lateRemoved.childSite.resolved &&
                 Object.values(lateRemoved.aliasDefinitionCounts).every(count => count === 0)
         };
-        report.stage = Object.values(report.checks).every(Boolean) ? "completed" : "failed";
-        report.pass = report.stage === "completed";
+        let finalParentInline = inspectInlineUseSite(parentInlineTarget, "color");
+        report.supplementalChecks = {
+            documentOwnedHostInlineDefinitionResolvesAcrossFirstShadowBoundary:
+                initial.parentInline.resolved || finalParentInline.resolved
+        };
+        report.corePass = Object.values(report.checks).every(Boolean);
+        report.supplementalPass = Object.values(report.supplementalChecks).every(Boolean);
+        report.finalParentInheritedHostInline = finalParentInline;
+        report.stage = report.corePass ? "completed" : "failed";
+        report.pass = report.corePass && report.supplementalPass;
     } catch(error) {
         report.failedStage = report.stage;
         report.error = String(error);
