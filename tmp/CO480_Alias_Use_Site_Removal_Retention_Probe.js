@@ -118,7 +118,9 @@
         console.log("[LDM CO480 ALIAS USE-SITE REMOVAL] RESULT", report);
         console.log(report.pass
             ? "[LDM CO480 ALIAS USE-SITE REMOVAL] ALL PASS"
-            : "[LDM CO480 ALIAS USE-SITE REMOVAL] HAS FAILURES");
+            : report.status === "partial"
+                ? "[LDM CO480 ALIAS USE-SITE REMOVAL] DOCUMENT PASS / SHADOWROOT SKIPPED"
+                : "[LDM CO480 ALIAS USE-SITE REMOVAL] HAS FAILURES");
         return report;
     };
     let queryBuild = async (queryEventName, responseEventName, requestId) => {
@@ -388,10 +390,12 @@
         );
 
         let shadowEnableResult = globalThis.__LDMSetShadowRootProcessingEnabled?.(true);
-        if(shadowEnableResult?.enabled !== true) {
-            throw new Error("ShadowRoot processing could not be enabled. Ensure the Content execution context exposes __LDMSetShadowRootProcessingEnabled.");
+        shadowEnabledByProbe = shadowEnableResult?.enabled === true;
+        if(!shadowEnabledByProbe) {
+            report.coverageNotes.push(
+                "ShadowRoot cannot be toggled from the page Main World. Enable 進階選項 > ShadowRoot 處理 in the LDM extension popup, refresh the page, and rerun to execute the ShadowRoot sections."
+            );
         }
-        shadowEnabledByProbe = true;
 
         shadowLocalHost.id = "ldm-co480-shadow-local-host-" + suffix;
         shadowLocalRoot = shadowLocalHost.attachShadow({ mode: "open" });
@@ -657,7 +661,12 @@
             };
             shadowSection.pass = Object.values(shadowSection.checks).every(value => value === true);
         } catch(error) {
-            recordSectionError(shadowSection, error);
+            if(!shadowInitial) {
+                shadowSection.skipped = true;
+                shadowSection.error = "SKIPPED: ShadowRoot processing is not enabled in the LDM extension.";
+            } else {
+                recordSectionError(shadowSection, error);
+            }
         }
 
         let nestedSection = report.sections.nestedShadowRootDemand;
@@ -805,11 +814,25 @@
             };
             nestedSection.pass = Object.values(nestedSection.checks).every(value => value === true);
         } catch(error) {
-            recordSectionError(nestedSection, error);
+            if(!nestedInitial) {
+                nestedSection.skipped = true;
+                nestedSection.error = "SKIPPED: ShadowRoot processing is not enabled in the LDM extension.";
+            } else {
+                recordSectionError(nestedSection, error);
+            }
         }
 
         report.stage = "completed";
         report.pass = Object.values(report.sections).every(section => section.pass === true);
+        let skippedSections = Object.values(report.sections).filter(section => section.skipped === true);
+        report.status = report.pass
+            ? "passed"
+            : skippedSections.length &&
+                Object.values(report.sections)
+                    .filter(section => section.skipped !== true)
+                    .every(section => section.pass === true)
+                ? "partial"
+                : "failed";
     } catch(error) {
         report.failedStage = report.stage;
         report.error = String(error?.message || error);
