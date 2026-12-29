@@ -122,6 +122,43 @@
     let state = null;
     let colorMutationDirtyEvents = [];
     let colorMutationDirtyListener = null;
+    let inspectPrototypeMemberChain = (object, property) => {
+        let result = [];
+        let prototype = Object.getPrototypeOf(object);
+        while(prototype && result.length < 6) {
+            let descriptor = Object.getOwnPropertyDescriptor(prototype, property);
+            if(descriptor) {
+                let fn = descriptor.value || descriptor.get || descriptor.set;
+                let source = typeof fn === "function" ? Function.prototype.toString.call(fn) : "";
+                result.push({
+                    prototype: prototype.constructor?.name || "(anonymous)",
+                    hasValue: typeof descriptor.value === "function",
+                    hasGetter: typeof descriptor.get === "function",
+                    hasSetter: typeof descriptor.set === "function",
+                    hasLDMStyleProxy: source.includes("getCSSRuleStyleProxy"),
+                    hasLDMDeclarationOwnerLookup: source.includes("declarationOwnerByObject"),
+                    sourcePreview: source.slice(0, 180)
+                });
+            }
+            prototype = Object.getPrototypeOf(prototype);
+        }
+        return result;
+    };
+    let inspectRuleStyleInstrumentation = rule => {
+        let style = rule?.style;
+        return {
+            ruleConstructor: rule?.constructor?.name || null,
+            parentSheetMatchesFixture: rule?.parentStyleSheet === sharedSheet,
+            styleConstructor: style?.constructor?.name || null,
+            stylePrototypeConstructor: Object.getPrototypeOf(style)?.constructor?.name || null,
+            styleGetterChain: inspectPrototypeMemberChain(rule, "style"),
+            setPropertyChain: style ? inspectPrototypeMemberChain(style, "setProperty") : [],
+            cssStyleDeclarationSetPropertySource:
+                typeof CSSStyleDeclaration === "function"
+                    ? Function.prototype.toString.call(CSSStyleDeclaration.prototype.setProperty).slice(0, 180)
+                    : "(CSSStyleDeclaration unavailable)"
+        };
+    };
 
     let rootReadyHandler = (host, setter) => event => {
         if(event.target !== host || event.currentTarget !== host || typeof event.detail !== "string") return;
@@ -450,6 +487,10 @@
         report.inlineDefinitionValueMutation = inlineDefinitionValueMutation;
 
         report.stage = "color-dependency-mutation";
+        report.colorMutationWrapperDiagnostic = {
+            rootRule: inspectRuleStyleInstrumentation(rootRule),
+            hostRule: inspectRuleStyleInstrumentation(hostRule)
+        };
         colorMutationDirtyEvents = [];
         colorMutationDirtyListener = event => {
             if(event.target !== window || event.currentTarget !== window || typeof event.detail !== "string") return;
