@@ -231,6 +231,31 @@
             resolved: !!aliasName && aliasValue !== "" && computedValue !== "" &&
                 normalizeColorValue(computedValue) === normalizeColorValue(aliasValue) };
     };
+    let getOutputAliasName = element => {
+        let value = element?.style?.getPropertyValue("color") || "";
+        let tail = value.split("var(")[1];
+        if(!tail) return null;
+        let name = tail.split(")")[0].split(",")[0].trim();
+        return name.startsWith("--ldm-") ? name : null;
+    };
+    let inspectInlineAliasScope = (element, root, aliasName) => {
+        if(!element) return null;
+        let computed = getComputedStyle(element);
+        let rules = aliasName ? getOutputRules(root).filter(rule =>
+            rule.style.getPropertyValue(aliasName).trim() !== ""
+        ).map(rule => ({
+            selector: rule.selectorText || rule.keyText || null,
+            value: rule.style.getPropertyValue(aliasName).trim()
+        })) : [];
+        return {
+            inlineOriginalValue: element.style.getPropertyValue("--co491-inline-color").trim(),
+            computedOriginalValue: computed.getPropertyValue("--co491-inline-color").trim(),
+            inlineAliasValue: aliasName ? element.style.getPropertyValue(aliasName).trim() : "",
+            computedAliasValue: aliasName ? computed.getPropertyValue(aliasName).trim() : "",
+            outputAliasDefinitions: rules
+        };
+    };
+
     let addAdoptedSheet = (root, sheet) => {
         let current = Array.from(root.adoptedStyleSheets || []);
         if(!current.includes(sheet)) root.adoptedStyleSheets = [...current, sheet];
@@ -602,6 +627,10 @@
             childInheritedHostInline: childInlineTarget?.isConnected
                 ? inspectInlineUseSite(childInlineTarget, "color")
                 : null,
+            parentHostInlineScope: inspectInlineAliasScope(parentHost, document, getOutputAliasName(parentInlineTarget)),
+            parentInlineTargetScope: inspectInlineAliasScope(parentInlineTarget, parentRoot, getOutputAliasName(parentInlineTarget)),
+            childHostInlineScope: inspectInlineAliasScope(childHost, parentRoot, getOutputAliasName(childInlineTarget)),
+            childInlineTargetScope: inspectInlineAliasScope(childInlineTarget, childRoot, getOutputAliasName(childInlineTarget)),
             parentOutputSheetCount: parentRoot ? getOutputSheets(parentRoot).length : 0,
             childOutputSheetCount: childRoot ? getOutputSheets(childRoot).length : 0
         };
