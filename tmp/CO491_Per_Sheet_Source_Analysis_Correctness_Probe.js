@@ -457,6 +457,33 @@
         };
 
         report.stage = "color-dependency-mutation";
+        let observedSheetDirtyBatches = [];
+        let sheetDirtyBatchHandler = event => {
+            if(event.target !== window || event.currentTarget !== window || typeof event.detail !== "string") return;
+            try {
+                let payload = JSON.parse(event.detail);
+                if(payload.channel === "ldm-sheet-dirty-v1" &&
+                    payload.type === "sheet-dirty-batch" &&
+                    Array.isArray(payload.entries)) {
+                    observedSheetDirtyBatches.push({
+                        batchId: payload.batchId || null,
+                        entries: payload.entries.map(entry => ({
+                            sheetID: entry.sheetID,
+                            dirtyRevision: entry.dirtyRevision,
+                            identityGeneration: entry.identityGeneration,
+                            structureChanged: entry.structureChanged,
+                            fullReplacement: entry.fullReplacement,
+                            ruleMutations: entry.ruleMutations
+                        }))
+                    });
+                }
+            } catch(error) {}
+        };
+        window.addEventListener("ldm-sheet-dirty-v1-event", sheetDirtyBatchHandler);
+        let beforeRuleStyleText = {
+            root: rootRule.style.cssText,
+            host: hostRule.style.cssText
+        };
         let beforeColorSignature = signature({
             documentColor: initial.sites.documentColor,
             parentColor: initial.sites.parentColor,
@@ -478,6 +505,15 @@
                 values.childColor.aliasValue === initial.sites.childColor.aliasValue) return null;
             return { sites: current, values };
         }, 3000);
+        window.removeEventListener("ldm-sheet-dirty-v1-event", sheetDirtyBatchHandler);
+        report.colorMutationDiagnostics = {
+            beforeRuleStyleText,
+            afterRuleStyleText: {
+                root: rootRule.style.cssText,
+                host: hostRule.style.cssText
+            },
+            observedSheetDirtyBatches
+        };
         if(!colorMutation) throw new Error("Changing the shared Color dependency edge did not refresh all Root outputs.");
 
         report.colorDependencyMutation = colorMutation.sites;
@@ -621,6 +657,13 @@
         report.failureSnapshot = {
             rootReady: { parentRootReady, childRootReady },
             coreSites: captureCoreSites(),
+            colorMutationDiagnostics: report.colorMutationDiagnostics || {
+                rootRuleStyleText: rootRule?.style?.cssText || null,
+                hostRuleStyleText: hostRule?.style?.cssText || null,
+                observedSheetDirtyBatches: typeof observedSheetDirtyBatches === "undefined"
+                    ? []
+                    : observedSheetDirtyBatches
+            },
             parentPrivate: parentRoot && parentPrivateTarget?.isConnected
                 ? inspectUseSite(parentRoot, parentPrivateTarget, ".co491-private-consumer-" + suffix, "color")
                 : null,
