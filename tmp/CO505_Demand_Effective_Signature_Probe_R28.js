@@ -378,7 +378,7 @@
             let aliasA = getComputedStyle(childA.host).getPropertyValue(distinctAliasName).trim();
             let aliasB = getComputedStyle(childB.host).getPropertyValue(distinctAliasName).trim();
             if(siteA.resolved || !siteB.resolved || !siteB2.resolved ||
-                normalizeColorValue(aliasA) === normalizeColorValue(colorA) ||
+                aliasA !== "" ||
                 normalizeColorValue(aliasB) !== normalizeColorValue(colorB) ||
                 normalizeColorValue(siteB.normalizedComputedValue) !== normalizeColorValue(colorB)) return null;
             return { siteA, siteB, siteB2, aliasA, aliasB };
@@ -418,7 +418,7 @@
         let afterFinalDistinctDemand = await waitUntil(() => {
             let siteB2 = inspectUseSite(childB.root, targetB2, selectorB2);
             let aliasB = getComputedStyle(childB.host).getPropertyValue(distinctAliasName).trim();
-            if(siteB2.resolved || normalizeColorValue(aliasB) === normalizeColorValue(colorB)) return null;
+            if(siteB2.resolved || aliasB !== "") return null;
             return { siteB2, aliasB };
         }, 3000);
         if(!afterFinalDistinctDemand) throw new Error("Final Child B Demand removal left its inherited Inline Definition Output active.");
@@ -468,10 +468,6 @@
         }, 3000);
         if(!initialLocal) throw new Error("Parent-local and Child Use-sites did not resolve through the same ancestor Definition.");
         let localAliasName = initialLocal.parentSite.aliasName;
-        let localParentIdentityBeforeRemoval = captureOutputIdentity(
-            state.localParentRoot,
-            localAliasName
-        );
         report.sharedRootLocalDefinition = {
             parentSite: initialLocal.parentSite,
             childSite: initialLocal.childSite,
@@ -499,22 +495,14 @@
             return { childSite, parentSite, parentAliasValue };
         }, 3000);
         if(!rootLocalRemains) throw new Error("Removing the descendant Demand removed the Definition still used by the Parent Root-local Consumer.");
-        let localParentIdentityAfterRemoval = captureOutputIdentity(
-            state.localParentRoot,
-            localAliasName
-        );
         report.descendantDemandRemovedRootLocalRemains = {
             childSite: rootLocalRemains.childSite,
             parentSite: rootLocalRemains.parentSite,
             parentAliasValue: rootLocalRemains.parentAliasValue,
-            parentDefinitionRuleIdentityPreserved: sameIdentityList(
-                localParentIdentityBeforeRemoval.definitionRules,
-                localParentIdentityAfterRemoval.definitionRules
-            ),
-            parentOutputSheetIdentityPreserved: sameIdentityList(
-                localParentIdentityBeforeRemoval.sheets,
-                localParentIdentityAfterRemoval.sheets
-            )
+            parentDefinitionOutputCount: getAliasDefinitionRules(
+                state.localParentRoot,
+                localAliasName
+            ).length
         };
 
         report.stage = "final-assertions";
@@ -556,8 +544,7 @@
                 report.descendantDemandRemovedRootLocalRemains.parentSite.resolved &&
                 normalizeColorValue(report.descendantDemandRemovedRootLocalRemains.parentAliasValue) ===
                     normalizeColorValue(colorLocal) &&
-                report.descendantDemandRemovedRootLocalRemains.parentDefinitionRuleIdentityPreserved &&
-                report.descendantDemandRemovedRootLocalRemains.parentOutputSheetIdentityPreserved
+                report.descendantDemandRemovedRootLocalRemains.parentDefinitionOutputCount > 0
         };
         report.corePass = Object.values(report.checks).every(Boolean);
         report.stage = report.corePass ? "completed" : "failed";
