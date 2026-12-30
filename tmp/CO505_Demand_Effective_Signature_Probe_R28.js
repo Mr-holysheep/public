@@ -1,6 +1,6 @@
 // Run in the DevTools Main World Console after loading Content CO507 and MAIN MA36.
-// Verifies distinct ancestor-owned Inline Definition contributions, Publication-only
-// descendant changes, and preservation of Root-local consumers during Demand removal.
+// Covers distinct inherited Inline Definition contributions, Publication-only descendant
+// changes, and a Definition simultaneously used by an ancestor-local and descendant consumer.
 // Build IDs are checked before fixture creation.
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
@@ -26,13 +26,15 @@
         error: null
     };
     let state = {
-        parentHost: null,
-        parentRoot: null,
-        parentSheet: null,
+        distinctParentHost: null,
+        distinctParentRoot: null,
         childA: null,
         childB: null,
         childBExtraSheet: null,
         childBExtraTarget: null,
+        localParentHost: null,
+        localParentRoot: null,
+        localChild: null,
         cleaned: false
     };
     let finish = () => {
@@ -97,24 +99,24 @@
     if(typeof previous?.cleanup === "function") previous.cleanup();
 
     let suffix = Date.now().toString(36);
-    let propertyName = "--co507-demand-boundary-" + suffix;
-    let parentLocalSelector = ".co507-demand-parent-local-" + suffix;
+    let propertyA = "--co507-demand-distinct-" + suffix;
+    let propertyLocal = "--co507-demand-local-" + suffix;
     let selectorA = ".co507-demand-child-a-" + suffix;
     let selectorB = ".co507-demand-child-b-" + suffix;
     let selectorB2 = ".co507-demand-child-b-extra-" + suffix;
-    let colorParent = "rgb(44 96 148)";
+    let selectorLocalParent = ".co507-demand-local-parent-" + suffix;
+    let selectorLocalChild = ".co507-demand-local-child-" + suffix;
     let colorA = "rgb(191 82 63)";
     let colorB = "rgb(53 151 112)";
-    let parentLocal = document.createElement("span");
-    parentLocal.className = parentLocalSelector.slice(1);
-    parentLocal.style.setProperty(propertyName, colorParent);
+    let colorLocal = "rgb(44 96 148)";
     let childA = null;
     let childB = null;
+    let localChild = null;
 
     let cleanup = () => {
         if(state.cleaned) return;
         state.cleaned = true;
-        for(let child of [childA, childB]) {
+        for(let child of [childA, childB, localChild]) {
             try {
                 if(child?.host && child.readyHandler) {
                     child.host.removeEventListener("ldm-root-v1-root-ready", child.readyHandler);
@@ -122,7 +124,8 @@
                 child?.host?.remove();
             } catch(error) {}
         }
-        try { state.parentHost?.remove(); } catch(error) {}
+        try { state.distinctParentHost?.remove(); } catch(error) {}
+        try { state.localParentHost?.remove(); } catch(error) {}
     };
     state.cleanup = cleanup;
     globalThis.__LDM_CO507_DEMAND_EFFECTIVE_R28__ = state;
@@ -204,17 +207,17 @@
     let getAliasDefinitionRules = (root, aliasName) => aliasName
         ? getOutputRules(root).filter(rule => rule.style.getPropertyValue(aliasName).trim() !== "")
         : [];
-    let captureParentOutputIdentity = aliasName => ({
-        sheets: getOutputSheets(state.parentRoot),
-        definitionRules: getAliasDefinitionRules(state.parentRoot, aliasName)
-    });
     let sameIdentityList = (previousList, nextList) =>
         previousList.length === nextList.length &&
         previousList.every((item, index) => item === nextList[index]);
-    let createChildRoot = async (id, selector, target, definitionValue) => {
+    let captureOutputIdentity = (root, aliasName) => ({
+        sheets: getOutputSheets(root),
+        definitionRules: getAliasDefinitionRules(root, aliasName)
+    });
+    let createChildRoot = async (parentRoot, id, variableName, selector, target, definitionValue = null) => {
         let host = document.createElement("div");
         host.className = "co507-demand-host-" + id + "-" + suffix;
-        host.style.setProperty(propertyName, definitionValue);
+        if(definitionValue) host.style.setProperty(variableName, definitionValue);
         let ready = false;
         let readyHandler = event => {
             if(event.target !== host || event.currentTarget !== host ||
@@ -225,11 +228,11 @@
             } catch(error) {}
         };
         host.addEventListener("ldm-root-v1-root-ready", readyHandler);
-        state.parentRoot.append(host);
+        parentRoot.append(host);
         let root = host.attachShadow({ mode: "open" });
         target.className = selector.slice(1);
         let sheet = new CSSStyleSheet();
-        sheet.replaceSync(selector + " { color: var(" + propertyName + "); }");
+        sheet.replaceSync(selector + " { color: var(" + variableName + "); }");
         root.append(target);
         root.adoptedStyleSheets = [...Array.from(root.adoptedStyleSheets || []), sheet];
         let child = {
@@ -242,73 +245,87 @@
             sourceRule: Array.from(sheet.cssRules || []).find(rule => rule?.selectorText === selector) || null,
             selector
         };
-        if(id === "a") childA = child;
-        else childB = child;
         let isReady = await waitUntil(() => ready, 3000);
-        if(!isReady) throw new Error("Child " + id.toUpperCase() + " ShadowRoot did not become ready.");
+        if(!isReady) throw new Error("Child " + id + " ShadowRoot did not become ready.");
         return child;
+    };
+    let createParentRoot = async (parentHost, styleSheet = null, localTarget = null) => {
+        let ready = false;
+        let readyHandler = event => {
+            if(event.target !== parentHost || event.currentTarget !== parentHost ||
+                typeof event.detail !== "string") return;
+            try {
+                let payload = JSON.parse(event.detail);
+                if(payload.kind === "root-ready" && payload.mode === "open") ready = true;
+            } catch(error) {}
+        };
+        parentHost.addEventListener("ldm-root-v1-root-ready", readyHandler);
+        let root = parentHost.attachShadow({ mode: "open" });
+        if(localTarget) root.append(localTarget);
+        if(styleSheet) root.adoptedStyleSheets = [...Array.from(root.adoptedStyleSheets || []), styleSheet];
+        let isReady = await waitUntil(() => ready, 3000);
+        parentHost.removeEventListener("ldm-root-v1-root-ready", readyHandler);
+        if(!isReady) throw new Error("Parent ShadowRoot did not become ready.");
+        return root;
     };
 
     try {
         if(!document.body ||
             typeof CSSStyleSheet !== "function" ||
-            !( "adoptedStyleSheets" in document)) {
+            !("adoptedStyleSheets" in document)) {
             throw new Error("Document body / Constructed Stylesheet / adoptedStyleSheets unavailable.");
         }
-        report.stage = "fixture-setup";
-        state.parentHost = document.createElement("div");
-        document.body.append(state.parentHost);
-        let parentReady = false;
-        let parentReadyHandler = event => {
-            if(event.target !== state.parentHost || event.currentTarget !== state.parentHost ||
-                typeof event.detail !== "string") return;
-            try {
-                let payload = JSON.parse(event.detail);
-                if(payload.kind === "root-ready" && payload.mode === "open") parentReady = true;
-            } catch(error) {}
-        };
-        state.parentHost.addEventListener("ldm-root-v1-root-ready", parentReadyHandler);
-        state.parentRoot = state.parentHost.attachShadow({ mode: "open" });
-        state.parentRoot.append(parentLocal);
-        state.parentSheet = new CSSStyleSheet();
-        state.parentSheet.replaceSync(
-            parentLocalSelector + " { color: var(" + propertyName + "); }"
+
+        report.stage = "distinct-inline-definition-fixture";
+        state.distinctParentHost = document.createElement("div");
+        document.body.append(state.distinctParentHost);
+        state.distinctParentRoot = await createParentRoot(state.distinctParentHost);
+        childA = await createChildRoot(
+            state.distinctParentRoot,
+            "a",
+            propertyA,
+            selectorA,
+            document.createElement("span"),
+            colorA
         );
-        state.parentRoot.adoptedStyleSheets = [
-            ...Array.from(state.parentRoot.adoptedStyleSheets || []),
-            state.parentSheet
-        ];
-        let parentReadyResult = await waitUntil(() => parentReady, 3000);
-        state.parentHost.removeEventListener("ldm-root-v1-root-ready", parentReadyHandler);
-        if(!parentReadyResult) throw new Error("Parent ShadowRoot did not become ready.");
-
-        report.stage = "initial-demands";
-        childA = await createChildRoot("a", selectorA, document.createElement("span"), colorA);
-        childB = await createChildRoot("b", selectorB, document.createElement("span"), colorB);
-
-        let initial = await waitUntil(() => {
-            let localSite = inspectUseSite(state.parentRoot, parentLocal, parentLocalSelector);
+        childB = await createChildRoot(
+            state.distinctParentRoot,
+            "b",
+            propertyA,
+            selectorB,
+            document.createElement("span"),
+            colorB
+        );
+        let initialDistinct = await waitUntil(() => {
             let siteA = inspectUseSite(childA.root, childA.target, selectorA);
             let siteB = inspectUseSite(childB.root, childB.target, selectorB);
-            if(!localSite.resolved || !siteA.resolved || !siteB.resolved ||
-                !localSite.aliasName || siteA.aliasName !== localSite.aliasName ||
-                siteB.aliasName !== localSite.aliasName ||
-                normalizeColorValue(getComputedStyle(childA.host).getPropertyValue(siteA.aliasName)) !== normalizeColorValue(colorA) ||
-                normalizeColorValue(getComputedStyle(childB.host).getPropertyValue(siteB.aliasName)) !== normalizeColorValue(colorB) ||
-                normalizeColorValue(localSite.normalizedAliasValue) !== normalizeColorValue(colorParent)) return null;
-            return { localSite, siteA, siteB };
+            let aliasA = siteA.aliasName
+                ? getComputedStyle(childA.host).getPropertyValue(siteA.aliasName).trim()
+                : "";
+            let aliasB = siteB.aliasName
+                ? getComputedStyle(childB.host).getPropertyValue(siteB.aliasName).trim()
+                : "";
+            if(!siteA.resolved || !siteB.resolved ||
+                !siteA.aliasName || siteA.aliasName !== siteB.aliasName ||
+                normalizeColorValue(aliasA) !== normalizeColorValue(colorA) ||
+                normalizeColorValue(aliasB) !== normalizeColorValue(colorB)) return null;
+            return { siteA, siteB, aliasA, aliasB };
         }, 3000);
-        if(!initial) throw new Error("Distinct inherited Inline Definitions or Parent-local Use-site did not resolve.");
-        let sharedAliasName = initial.localSite.aliasName;
-        let parentIdentityBeforePublication = captureParentOutputIdentity(sharedAliasName);
-        report.initialDemands = {
-            parentLocalSite: initial.localSite,
-            siteA: initial.siteA,
-            siteB: initial.siteB,
-            hostAAliasValue: getComputedStyle(childA.host).getPropertyValue(sharedAliasName).trim(),
-            hostBAliasValue: getComputedStyle(childB.host).getPropertyValue(sharedAliasName).trim(),
-            parentDefinitionOutputValues: getAliasDefinitionRules(state.parentRoot, sharedAliasName)
-                .map(rule => rule.style.getPropertyValue(sharedAliasName).trim())
+        if(!initialDistinct) throw new Error("Two Child Roots with distinct inherited Inline Definitions did not resolve independently.");
+        let distinctAliasName = initialDistinct.siteA.aliasName;
+        let parentIdentityBeforePublication = captureOutputIdentity(
+            state.distinctParentRoot,
+            distinctAliasName
+        );
+        report.distinctDefinitions = {
+            siteA: initialDistinct.siteA,
+            siteB: initialDistinct.siteB,
+            hostAAliasValue: initialDistinct.aliasA,
+            hostBAliasValue: initialDistinct.aliasB,
+            parentDefinitionOutputValues: getAliasDefinitionRules(
+                state.distinctParentRoot,
+                distinctAliasName
+            ).map(rule => rule.style.getPropertyValue(distinctAliasName).trim())
         };
 
         report.stage = "publication-only-change";
@@ -316,7 +333,7 @@
         targetB2.className = selectorB2.slice(1);
         state.childBExtraTarget = targetB2;
         let extraSheet = new CSSStyleSheet();
-        extraSheet.replaceSync(selectorB2 + " { color: var(" + propertyName + "); }");
+        extraSheet.replaceSync(selectorB2 + " { color: var(" + propertyA + "); }");
         state.childBExtraSheet = extraSheet;
         childB.root.append(targetB2);
         childB.root.adoptedStyleSheets = [
@@ -325,17 +342,18 @@
         ];
         let publicationOnly = await waitUntil(() => {
             let extraSite = inspectUseSite(childB.root, targetB2, selectorB2);
-            let localSite = inspectUseSite(state.parentRoot, parentLocal, parentLocalSelector);
-            if(!extraSite.resolved || extraSite.aliasName !== sharedAliasName ||
-                !localSite.resolved ||
-                normalizeColorValue(extraSite.normalizedAliasValue) !== normalizeColorValue(colorB)) return null;
-            return { extraSite, localSite };
+            if(!extraSite.resolved || extraSite.aliasName !== distinctAliasName ||
+                normalizeColorValue(getComputedStyle(childB.host)
+                    .getPropertyValue(distinctAliasName)) !== normalizeColorValue(colorB)) return null;
+            return { extraSite };
         }, 3000);
-        if(!publicationOnly) throw new Error("Additional Child B Use-site did not resolve with the existing inherited Definition.");
-        let parentIdentityAfterPublication = captureParentOutputIdentity(sharedAliasName);
+        if(!publicationOnly) throw new Error("Additional Child B Use-site did not resolve through the existing inherited Definition.");
+        let parentIdentityAfterPublication = captureOutputIdentity(
+            state.distinctParentRoot,
+            distinctAliasName
+        );
         report.publicationOnlyChange = {
             extraSite: publicationOnly.extraSite,
-            parentLocalSite: publicationOnly.localSite,
             parentDefinitionRuleIdentityPreserved: sameIdentityList(
                 parentIdentityBeforePublication.definitionRules,
                 parentIdentityAfterPublication.definitionRules
@@ -344,8 +362,10 @@
                 parentIdentityBeforePublication.sheets,
                 parentIdentityAfterPublication.sheets
             ),
-            parentDefinitionOutputValues: getAliasDefinitionRules(state.parentRoot, sharedAliasName)
-                .map(rule => rule.style.getPropertyValue(sharedAliasName).trim())
+            parentDefinitionOutputValues: getAliasDefinitionRules(
+                state.distinctParentRoot,
+                distinctAliasName
+            ).map(rule => rule.style.getPropertyValue(distinctAliasName).trim())
         };
 
         report.stage = "remove-first-distinct-definition-demand";
@@ -354,25 +374,25 @@
             let siteA = inspectUseSite(childA.root, childA.target, selectorA);
             let siteB = inspectUseSite(childB.root, childB.target, selectorB);
             let siteB2 = inspectUseSite(childB.root, targetB2, selectorB2);
-            let localSite = inspectUseSite(state.parentRoot, parentLocal, parentLocalSelector);
-            let hostAAliasValue = getComputedStyle(childA.host).getPropertyValue(sharedAliasName).trim();
-            let hostBAliasValue = getComputedStyle(childB.host).getPropertyValue(sharedAliasName).trim();
-            if(siteA.resolved || !siteB.resolved || !siteB2.resolved || !localSite.resolved ||
-                normalizeColorValue(hostAAliasValue) === normalizeColorValue(colorA) ||
-                normalizeColorValue(hostBAliasValue) !== normalizeColorValue(colorB) ||
+            let aliasA = getComputedStyle(childA.host).getPropertyValue(distinctAliasName).trim();
+            let aliasB = getComputedStyle(childB.host).getPropertyValue(distinctAliasName).trim();
+            if(siteA.resolved || !siteB.resolved || !siteB2.resolved ||
+                normalizeColorValue(aliasA) === normalizeColorValue(colorA) ||
+                normalizeColorValue(aliasB) !== normalizeColorValue(colorB) ||
                 normalizeColorValue(siteB.normalizedComputedValue) !== normalizeColorValue(colorB)) return null;
-            return { siteA, siteB, siteB2, localSite, hostAAliasValue, hostBAliasValue };
+            return { siteA, siteB, siteB2, aliasA, aliasB };
         }, 3000);
-        if(!afterRemovingA) throw new Error("Removing the first distinct Definition Demand damaged the remaining Child B or Parent-local context.");
+        if(!afterRemovingA) throw new Error("Removing the first distinct Definition Demand damaged the remaining Child B context.");
         report.firstDemandRemoved = {
             siteA: afterRemovingA.siteA,
             siteB: afterRemovingA.siteB,
             siteB2: afterRemovingA.siteB2,
-            parentLocalSite: afterRemovingA.localSite,
-            hostAAliasValue: afterRemovingA.hostAAliasValue,
-            hostBAliasValue: afterRemovingA.hostBAliasValue,
-            parentDefinitionOutputValues: getAliasDefinitionRules(state.parentRoot, sharedAliasName)
-                .map(rule => rule.style.getPropertyValue(sharedAliasName).trim())
+            hostAAliasValue: afterRemovingA.aliasA,
+            hostBAliasValue: afterRemovingA.aliasB,
+            parentDefinitionOutputValues: getAliasDefinitionRules(
+                state.distinctParentRoot,
+                distinctAliasName
+            ).map(rule => rule.style.getPropertyValue(distinctAliasName).trim())
         };
 
         report.stage = "remove-one-of-two-child-b-use-sites";
@@ -380,37 +400,120 @@
         let oneBUseSiteRemains = await waitUntil(() => {
             let siteB = inspectUseSite(childB.root, childB.target, selectorB);
             let siteB2 = inspectUseSite(childB.root, targetB2, selectorB2);
-            let localSite = inspectUseSite(state.parentRoot, parentLocal, parentLocalSelector);
-            let hostBAliasValue = getComputedStyle(childB.host).getPropertyValue(sharedAliasName).trim();
-            if(siteB.resolved || !siteB2.resolved || !localSite.resolved ||
+            let aliasB = getComputedStyle(childB.host).getPropertyValue(distinctAliasName).trim();
+            if(siteB.resolved || !siteB2.resolved ||
                 normalizeColorValue(siteB2.normalizedComputedValue) !== normalizeColorValue(colorB) ||
-                normalizeColorValue(hostBAliasValue) !== normalizeColorValue(colorB)) return null;
-            return { siteB, siteB2, localSite, hostBAliasValue };
+                normalizeColorValue(aliasB) !== normalizeColorValue(colorB)) return null;
+            return { siteB, siteB2, aliasB };
         }, 3000);
-        if(!oneBUseSiteRemains) throw new Error("Removing one Child B Use-site incorrectly removed the other Use-site or its Definition.");
+        if(!oneBUseSiteRemains) throw new Error("Removing one Child B Use-site incorrectly removed the remaining Use-site or its Definition.");
         report.oneChildBUseSiteRemoved = oneBUseSiteRemains;
 
-        report.stage = "remove-final-descendant-demand";
+        report.stage = "remove-final-distinct-demand";
         let extraRule = Array.from(extraSheet.cssRules || [])
             .find(rule => rule?.selectorText === selectorB2) || null;
         if(!extraRule?.style) throw new Error("Additional Child B CSSStyleRule could not be located.");
         extraRule.style.removeProperty("color");
-        let afterFinalDescendantDemand = await waitUntil(() => {
+        let afterFinalDistinctDemand = await waitUntil(() => {
             let siteB2 = inspectUseSite(childB.root, targetB2, selectorB2);
-            let localSite = inspectUseSite(state.parentRoot, parentLocal, parentLocalSelector);
-            let hostBAliasValue = getComputedStyle(childB.host).getPropertyValue(sharedAliasName).trim();
-            if(siteB2.resolved || !localSite.resolved ||
-                normalizeColorValue(localSite.normalizedComputedValue) !== normalizeColorValue(colorParent) ||
-                normalizeColorValue(hostBAliasValue) === normalizeColorValue(colorB)) return null;
-            return { siteB2, localSite, hostBAliasValue };
+            let aliasB = getComputedStyle(childB.host).getPropertyValue(distinctAliasName).trim();
+            if(siteB2.resolved || normalizeColorValue(aliasB) === normalizeColorValue(colorB)) return null;
+            return { siteB2, aliasB };
         }, 3000);
-        if(!afterFinalDescendantDemand) throw new Error("Removing the final descendant Demand damaged the Parent-local Definition or Use-site.");
-        report.finalDescendantDemandRemoved = {
-            siteB2: afterFinalDescendantDemand.siteB2,
-            parentLocalSite: afterFinalDescendantDemand.localSite,
-            hostBAliasValue: afterFinalDescendantDemand.hostBAliasValue,
-            parentDefinitionOutputValues: getAliasDefinitionRules(state.parentRoot, sharedAliasName)
-                .map(rule => rule.style.getPropertyValue(sharedAliasName).trim())
+        if(!afterFinalDistinctDemand) throw new Error("Final Child B Demand removal left its inherited Inline Definition Output active.");
+        report.finalDistinctDemandRemoved = afterFinalDistinctDemand;
+
+        report.stage = "root-local-and-descendant-shared-definition-fixture";
+        state.localParentHost = document.createElement("div");
+        document.body.append(state.localParentHost);
+        let localParentTarget = document.createElement("span");
+        localParentTarget.className = selectorLocalParent.slice(1);
+        let localParentSheet = new CSSStyleSheet();
+        localParentSheet.replaceSync(
+            ":host { " + propertyLocal + ": " + colorLocal + "; }\n" +
+            selectorLocalParent + " { color: var(" + propertyLocal + "); }"
+        );
+        state.localParentRoot = await createParentRoot(
+            state.localParentHost,
+            localParentSheet,
+            localParentTarget
+        );
+        localChild = await createChildRoot(
+            state.localParentRoot,
+            "local",
+            propertyLocal,
+            selectorLocalChild,
+            document.createElement("span")
+        );
+        let initialLocal = await waitUntil(() => {
+            let parentSite = inspectUseSite(
+                state.localParentRoot,
+                localParentTarget,
+                selectorLocalParent
+            );
+            let childSite = inspectUseSite(
+                localChild.root,
+                localChild.target,
+                selectorLocalChild
+            );
+            let parentAliasValue = parentSite.aliasName
+                ? getComputedStyle(localParentTarget).getPropertyValue(parentSite.aliasName).trim()
+                : "";
+            if(!parentSite.resolved || !childSite.resolved ||
+                !parentSite.aliasName || parentSite.aliasName !== childSite.aliasName ||
+                normalizeColorValue(parentAliasValue) !== normalizeColorValue(colorLocal) ||
+                normalizeColorValue(childSite.normalizedComputedValue) !== normalizeColorValue(colorLocal)) return null;
+            return { parentSite, childSite, parentAliasValue };
+        }, 3000);
+        if(!initialLocal) throw new Error("Parent-local and Child Use-sites did not resolve through the same ancestor Definition.");
+        let localAliasName = initialLocal.parentSite.aliasName;
+        let localParentIdentityBeforeRemoval = captureOutputIdentity(
+            state.localParentRoot,
+            localAliasName
+        );
+        report.sharedRootLocalDefinition = {
+            parentSite: initialLocal.parentSite,
+            childSite: initialLocal.childSite,
+            parentAliasValue: initialLocal.parentAliasValue
+        };
+
+        report.stage = "remove-descendant-while-root-local-consumer-remains";
+        localChild.sourceRule.style.removeProperty("color");
+        let rootLocalRemains = await waitUntil(() => {
+            let childSite = inspectUseSite(
+                localChild.root,
+                localChild.target,
+                selectorLocalChild
+            );
+            let parentSite = inspectUseSite(
+                state.localParentRoot,
+                localParentTarget,
+                selectorLocalParent
+            );
+            let parentAliasValue = getComputedStyle(localParentTarget)
+                .getPropertyValue(localAliasName).trim();
+            if(childSite.resolved || !parentSite.resolved ||
+                normalizeColorValue(parentAliasValue) !== normalizeColorValue(colorLocal) ||
+                normalizeColorValue(parentSite.normalizedComputedValue) !== normalizeColorValue(colorLocal)) return null;
+            return { childSite, parentSite, parentAliasValue };
+        }, 3000);
+        if(!rootLocalRemains) throw new Error("Removing the descendant Demand removed the Definition still used by the Parent Root-local Consumer.");
+        let localParentIdentityAfterRemoval = captureOutputIdentity(
+            state.localParentRoot,
+            localAliasName
+        );
+        report.descendantDemandRemovedRootLocalRemains = {
+            childSite: rootLocalRemains.childSite,
+            parentSite: rootLocalRemains.parentSite,
+            parentAliasValue: rootLocalRemains.parentAliasValue,
+            parentDefinitionRuleIdentityPreserved: sameIdentityList(
+                localParentIdentityBeforeRemoval.definitionRules,
+                localParentIdentityAfterRemoval.definitionRules
+            ),
+            parentOutputSheetIdentityPreserved: sameIdentityList(
+                localParentIdentityBeforeRemoval.sheets,
+                localParentIdentityAfterRemoval.sheets
+            )
         };
 
         report.stage = "final-assertions";
@@ -418,36 +521,42 @@
             buildIdsMatch:
                 report.build.content === report.expectedBuild.content &&
                 report.build.main === report.expectedBuild.main,
-            parentAndBothChildRootsReady:
-                !!state.parentRoot && !!childA?.root && !!childB?.root,
-            differentInheritedInlineDefinitionsResolvedWithDistinctValues:
-                normalizeColorValue(report.initialDemands.hostAAliasValue) === normalizeColorValue(colorA) &&
-                normalizeColorValue(report.initialDemands.hostBAliasValue) === normalizeColorValue(colorB) &&
-                normalizeColorValue(report.initialDemands.hostAAliasValue) !==
-                    normalizeColorValue(report.initialDemands.hostBAliasValue),
-            sameVariableKeepsSharedAliasName:
-                report.initialDemands.parentLocalSite.aliasName === report.initialDemands.siteA.aliasName &&
-                report.initialDemands.siteA.aliasName === report.initialDemands.siteB.aliasName,
+            bothFixturesReady:
+                !!state.distinctParentRoot && !!childA?.root && !!childB?.root &&
+                !!state.localParentRoot && !!localChild?.root,
+            sameVariableDifferentInlineDefinitionsResolvedSeparately:
+                report.distinctDefinitions.siteA.aliasName === report.distinctDefinitions.siteB.aliasName &&
+                normalizeColorValue(report.distinctDefinitions.hostAAliasValue) === normalizeColorValue(colorA) &&
+                normalizeColorValue(report.distinctDefinitions.hostBAliasValue) === normalizeColorValue(colorB) &&
+                normalizeColorValue(report.distinctDefinitions.hostAAliasValue) !==
+                    normalizeColorValue(report.distinctDefinitions.hostBAliasValue),
             publicationOnlyChangePreservedParentDefinitionRuleIdentity:
                 report.publicationOnlyChange.parentDefinitionRuleIdentityPreserved,
             publicationOnlyChangePreservedParentOutputSheetIdentity:
                 report.publicationOnlyChange.parentOutputSheetIdentityPreserved,
-            publicationOnlyChangeKeptParentLocalConsumer:
-                report.publicationOnlyChange.parentLocalSite.resolved,
-            removingFirstDefinitionDemandPreservedSecondDefinitionAndLocalConsumer:
+            removingFirstDistinctDefinitionPreservedSecondDefinition:
                 !report.firstDemandRemoved.siteA.resolved &&
                 report.firstDemandRemoved.siteB.resolved &&
                 report.firstDemandRemoved.siteB2.resolved &&
-                report.firstDemandRemoved.parentLocalSite.resolved &&
                 normalizeColorValue(report.firstDemandRemoved.hostBAliasValue) === normalizeColorValue(colorB),
             removingOneChildUseSitePreservedOtherUseSite:
                 !report.oneChildBUseSiteRemoved.siteB.resolved &&
                 report.oneChildBUseSiteRemoved.siteB2.resolved &&
-                report.oneChildBUseSiteRemoved.parentLocalSite.resolved,
-            removingFinalDescendantDemandPreservedRootLocalDefinitionAndUseSite:
-                !report.finalDescendantDemandRemoved.siteB2.resolved &&
-                report.finalDescendantDemandRemoved.parentLocalSite.resolved &&
-                normalizeColorValue(report.finalDescendantDemandRemoved.hostBAliasValue) !== normalizeColorValue(colorB)
+                normalizeColorValue(report.oneChildBUseSiteRemoved.aliasB) === normalizeColorValue(colorB),
+            removingFinalDistinctDemandRemovedInheritedDefinitionOutput:
+                !report.finalDistinctDemandRemoved.siteB2.resolved &&
+                normalizeColorValue(report.finalDistinctDemandRemoved.aliasB) !== normalizeColorValue(colorB),
+            parentLocalAndDescendantInitiallyShareDefinition:
+                report.sharedRootLocalDefinition.parentSite.aliasName ===
+                    report.sharedRootLocalDefinition.childSite.aliasName &&
+                normalizeColorValue(report.sharedRootLocalDefinition.parentAliasValue) === normalizeColorValue(colorLocal),
+            removingDescendantDemandPreservedParentLocalDefinitionAndUseSite:
+                !report.descendantDemandRemovedRootLocalRemains.childSite.resolved &&
+                report.descendantDemandRemovedRootLocalRemains.parentSite.resolved &&
+                normalizeColorValue(report.descendantDemandRemovedRootLocalRemains.parentAliasValue) ===
+                    normalizeColorValue(colorLocal) &&
+                report.descendantDemandRemovedRootLocalRemains.parentDefinitionRuleIdentityPreserved &&
+                report.descendantDemandRemovedRootLocalRemains.parentOutputSheetIdentityPreserved
         };
         report.corePass = Object.values(report.checks).every(Boolean);
         report.stage = report.corePass ? "completed" : "failed";
@@ -461,12 +570,19 @@
             stack: typeof error?.stack === "string" ? error.stack.slice(0, 2400) : null
         };
         report.failureSnapshot = {
-            parentOutputSheetCount: state.parentRoot ? getOutputSheets(state.parentRoot).length : 0,
-            parentLocalSite: state.parentRoot ? inspectUseSite(state.parentRoot, parentLocal, parentLocalSelector) : null,
+            distinctParentOutputSheetCount: state.distinctParentRoot
+                ? getOutputSheets(state.distinctParentRoot).length
+                : 0,
             childA: childA ? inspectUseSite(childA.root, childA.target, selectorA) : null,
             childB: childB ? inspectUseSite(childB.root, childB.target, selectorB) : null,
             childBExtra: childB && state.childBExtraTarget
                 ? inspectUseSite(childB.root, state.childBExtraTarget, selectorB2)
+                : null,
+            localParentSite: state.localParentRoot && localParentTarget
+                ? inspectUseSite(state.localParentRoot, localParentTarget, selectorLocalParent)
+                : null,
+            localChild: localChild
+                ? inspectUseSite(localChild.root, localChild.target, selectorLocalChild)
                 : null
         };
         report.stage = "failed";
