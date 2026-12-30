@@ -913,6 +913,14 @@
                 normalizeColorValue(report.publicationOnlyChange.hostBAliasValueBefore) ===
                     normalizeColorValue(report.publicationOnlyChange.hostBAliasValueAfter) &&
                 report.publicationOnlyChange.extraSite.resolved,
+            parentMappingNotRebuiltForPublicationOnlyChange:
+                report.shadowRootSnapshotReuseRuntime.parentEventsBeforeRegistrationRefresh.length === 0,
+            registrationTriggerStylesheetInstalled:
+                report.registrationRevisionTrigger.adopted === true &&
+                report.registrationRevisionTrigger.ruleCount === 1 &&
+                report.registrationRevisionTrigger.ruleCssText.includes(
+                    report.registrationRevisionTrigger.propertyName
+                ),
             shadowRootSnapshotReuseObservedAfterRegistrationRevisionRefresh:
                 !!report.shadowRootSnapshotReuseRuntime.hitEvent,
             shadowRootColorOverlaySnapshotActuallyReused:
