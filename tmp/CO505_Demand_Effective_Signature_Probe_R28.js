@@ -246,6 +246,9 @@
             sourceRule: Array.from(sheet.cssRules || []).find(rule => rule?.selectorText === selector) || null,
             selector
         };
+        if(id === "a") childA = child;
+        else if(id === "b") childB = child;
+        else if(id === "local") localChild = child;
         let isReady = await waitUntil(() => ready, 3000);
         if(!isReady) throw new Error("Child " + id + " ShadowRoot did not become ready.");
         return child;
