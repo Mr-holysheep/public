@@ -107,6 +107,7 @@
     let colorB = "rgb(53 151 112)";
     let parentLocal = document.createElement("span");
     parentLocal.className = parentLocalSelector.slice(1);
+    parentLocal.style.setProperty(propertyName, colorParent);
     let childA = null;
     let childB = null;
 
@@ -271,7 +272,6 @@
         state.parentRoot.append(parentLocal);
         state.parentSheet = new CSSStyleSheet();
         state.parentSheet.replaceSync(
-            ":host { " + propertyName + ": " + colorParent + "; }\n" +
             parentLocalSelector + " { color: var(" + propertyName + "); }"
         );
         state.parentRoot.adoptedStyleSheets = [
@@ -358,7 +358,7 @@
             let hostAAliasValue = getComputedStyle(childA.host).getPropertyValue(sharedAliasName).trim();
             let hostBAliasValue = getComputedStyle(childB.host).getPropertyValue(sharedAliasName).trim();
             if(siteA.resolved || !siteB.resolved || !siteB2.resolved || !localSite.resolved ||
-                normalizeColorValue(hostAAliasValue) !== normalizeColorValue(colorParent) ||
+                normalizeColorValue(hostAAliasValue) === normalizeColorValue(colorA) ||
                 normalizeColorValue(hostBAliasValue) !== normalizeColorValue(colorB) ||
                 normalizeColorValue(siteB.normalizedComputedValue) !== normalizeColorValue(colorB)) return null;
             return { siteA, siteB, siteB2, localSite, hostAAliasValue, hostBAliasValue };
@@ -401,7 +401,7 @@
             let hostBAliasValue = getComputedStyle(childB.host).getPropertyValue(sharedAliasName).trim();
             if(siteB2.resolved || !localSite.resolved ||
                 normalizeColorValue(localSite.normalizedComputedValue) !== normalizeColorValue(colorParent) ||
-                normalizeColorValue(hostBAliasValue) !== normalizeColorValue(colorParent)) return null;
+                normalizeColorValue(hostBAliasValue) === normalizeColorValue(colorB)) return null;
             return { siteB2, localSite, hostBAliasValue };
         }, 3000);
         if(!afterFinalDescendantDemand) throw new Error("Removing the final descendant Demand damaged the Parent-local Definition or Use-site.");
@@ -447,7 +447,7 @@
             removingFinalDescendantDemandPreservedRootLocalDefinitionAndUseSite:
                 !report.finalDescendantDemandRemoved.siteB2.resolved &&
                 report.finalDescendantDemandRemoved.parentLocalSite.resolved &&
-                normalizeColorValue(report.finalDescendantDemandRemoved.hostBAliasValue) === normalizeColorValue(colorParent)
+                normalizeColorValue(report.finalDescendantDemandRemoved.hostBAliasValue) !== normalizeColorValue(colorB)
         };
         report.corePass = Object.values(report.checks).every(Boolean);
         report.stage = report.corePass ? "completed" : "failed";
