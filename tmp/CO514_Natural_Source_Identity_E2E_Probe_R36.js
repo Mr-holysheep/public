@@ -407,8 +407,20 @@
             dirtyEventObserved: parentDirtyValid,
             dirtyEvent: parentDirty || null,
             updatedUseSites: parentUpdated || {
-                parentOwnSheet: inspectUseSite(parentRoot, parentTarget, parentSelector, "color"),
-                childInheritedSheet: inspectUseSite(childRoot, childTarget, childSelector, "color")
+                parentOwnSheet: inspectUseSite(
+                    parentRoot,
+                    parentTarget,
+                    parentHost,
+                    parentSelector,
+                    "color"
+                ),
+                childInheritedSheet: inspectUseSite(
+                    childRoot,
+                    childTarget,
+                    childHost,
+                    childSelector,
+                    "color"
+                )
             }
         };
         report.checks.parentOwnCSSOMSourceInvalidation =
@@ -455,7 +467,13 @@
         let parentInlineUpdated = await waitForChangedUseSites(["parentOwnInline"]);
         report.mutations.parentInline = {
             updatedUseSites: parentInlineUpdated || {
-                parentOwnInline: inspectUseSite(parentRoot, parentInlineTarget, parentInlineSelector, "color")
+                parentOwnInline: inspectUseSite(
+                    parentRoot,
+                    parentInlineTarget,
+                    parentInlineTarget,
+                    parentInlineSelector,
+                    "color"
+                )
             },
             declarationMapSourceChanged: true
         };
