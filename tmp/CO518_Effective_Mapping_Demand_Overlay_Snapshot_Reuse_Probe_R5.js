@@ -490,12 +490,13 @@
         };
         report.stage = "registration-media-revision-only-refresh";
         let registrationRefreshStartedAt = Date.now();
-        let registrationMediaBefore = state.registrationTriggerStyle.media;
-        state.registrationTriggerStyle.setAttribute("media", "all");
+        let registrationMediaList = state.registrationTriggerStyle.sheet?.media;
+        let registrationMediaBefore = registrationMediaList?.mediaText || "";
+        registrationMediaList.mediaText = "all";
         report.registrationMediaTrigger = {
             ...report.registrationMediaTriggerSetup,
             mediaBefore: registrationMediaBefore,
-            mediaAfter: state.registrationTriggerStyle.media,
+            mediaAfter: registrationMediaList?.mediaText || "",
             styleConnected: state.registrationTriggerStyle.isConnected,
             sourceRuleCount: state.registrationTriggerStyle.sheet?.cssRules?.length || 0
         };
