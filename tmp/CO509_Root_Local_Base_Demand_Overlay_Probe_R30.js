@@ -136,7 +136,7 @@
     state.cleanup = cleanup;
     globalThis.__LDM_CO509_DEMAND_EFFECTIVE_R30__ = state;
     let lifecycleDiagnostic = globalThis.__LDM_OUTPUT_LIFECYCLE_DIAG_INSTANCES__?.at(-1) || null;
-    let lifecycleEventStartIndex = lifecycleDiagnostic?.events?.length || 0;
+    let lifecycleStartedAt = Date.now();
 
     let isOutputSheet = sheet => {
         try {
@@ -643,7 +643,7 @@
         report.finalSharedDefinitionDemandRemoved = finalSharedDemandRemoved;
 
         let lifecycleEvents = Array.isArray(lifecycleDiagnostic?.events)
-            ? lifecycleDiagnostic.events.slice(lifecycleEventStartIndex)
+            ? lifecycleDiagnostic.events.filter(event => event.timestamp >= lifecycleStartedAt)
             : [];
         let aliasMappingBuildMarks = lifecycleEvents.flatMap(event =>
             event.stage === "build-initial-outputs-timing" && Array.isArray(event.marks)
