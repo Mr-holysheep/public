@@ -112,6 +112,7 @@
     let childA = null;
     let childB = null;
     let localChild = null;
+    let localParentTarget = null;
 
     let cleanup = () => {
         if(state.cleaned) return;
@@ -426,7 +427,7 @@
         report.stage = "root-local-and-descendant-shared-definition-fixture";
         state.localParentHost = document.createElement("div");
         document.body.append(state.localParentHost);
-        let localParentTarget = document.createElement("span");
+        localParentTarget = document.createElement("span");
         localParentTarget.className = selectorLocalParent.slice(1);
         let localParentSheet = new CSSStyleSheet();
         localParentSheet.replaceSync(
