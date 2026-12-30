@@ -650,14 +650,21 @@
                 ? event.marks.filter(mark => mark.stage === "alias-mapping-build-complete")
                 : []
         );
-        let bothPhaseBaseReuseMarks = aliasMappingBuildMarks.filter(mark =>
-            mark.dependencyBaseReuseByPhase?.color === true &&
-            mark.dependencyBaseReuseByPhase?.["non-color"] === true
+        let shadowRootDemandRefreshBuilds = lifecycleEvents.filter(event =>
+            event.stage === "shadow-root-alias-dependency-mapping-build"
+        );
+        let baseReuseStates = [
+            ...aliasMappingBuildMarks.map(mark => mark.dependencyBaseReuseByPhase),
+            ...shadowRootDemandRefreshBuilds.map(event => event.dependencyBaseReuseByPhase)
+        ].filter(Boolean);
+        let bothPhaseBaseReuseStates = baseReuseStates.filter(state =>
+            state.color === true && state["non-color"] === true
         );
         report.dependencyBaseReuse = {
             diagnosticAvailable: !!lifecycleDiagnostic,
             observedAliasMappingBuildCount: aliasMappingBuildMarks.length,
-            bothPhaseBaseReuseCount: bothPhaseBaseReuseMarks.length
+            shadowRootDemandRefreshBuildCount: shadowRootDemandRefreshBuilds.length,
+            bothPhaseBaseReuseCount: bothPhaseBaseReuseStates.length
         };
 
         report.stage = "final-assertions";
