@@ -226,6 +226,7 @@
         host.addEventListener("ldm-root-v1-root-ready", readyHandler);
         state.parentRoot.append(host);
         let root = host.attachShadow({ mode: "open" });
+        target.className = selector.slice(1);
         let sheet = new CSSStyleSheet();
         sheet.replaceSync(selector + " { color: var(" + propertyName + "); }");
         root.append(target);
@@ -284,8 +285,6 @@
         report.stage = "initial-demands";
         childA = await createChildRoot("a", selectorA, document.createElement("span"), colorA);
         childB = await createChildRoot("b", selectorB, document.createElement("span"), colorB);
-        childA.target.className = selectorA.slice(1);
-        childB.target.className = selectorB.slice(1);
 
         let initial = await waitUntil(() => {
             let localSite = inspectUseSite(state.parentRoot, parentLocal, parentLocalSelector);
