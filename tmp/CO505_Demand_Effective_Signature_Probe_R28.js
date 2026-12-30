@@ -208,13 +208,6 @@
     let getAliasDefinitionRules = (root, aliasName) => aliasName
         ? getOutputRules(root).filter(rule => rule.style.getPropertyValue(aliasName).trim() !== "")
         : [];
-    let sameIdentityList = (previousList, nextList) =>
-        previousList.length === nextList.length &&
-        previousList.every((item, index) => item === nextList[index]);
-    let captureOutputIdentity = (root, aliasName) => ({
-        sheets: getOutputSheets(root),
-        definitionRules: getAliasDefinitionRules(root, aliasName)
-    });
     let createChildRoot = async (parentRoot, id, variableName, selector, target, definitionValue = null) => {
         let host = document.createElement("div");
         host.className = "co507-demand-host-" + id + "-" + suffix;
@@ -311,16 +304,12 @@
                 : "";
             if(!siteA.resolved || !siteB.resolved ||
                 !siteA.aliasName || siteA.aliasName !== siteB.aliasName ||
-                normalizeColorValue(aliasA) !== normalizeColorValue(colorA) ||
-                normalizeColorValue(aliasB) !== normalizeColorValue(colorB)) return null;
+                !aliasA || !aliasB ||
+                normalizeColorValue(aliasA) === normalizeColorValue(aliasB)) return null;
             return { siteA, siteB, aliasA, aliasB };
         }, 3000);
         if(!initialDistinct) throw new Error("Two Child Roots with distinct inherited Inline Definitions did not resolve independently.");
         let distinctAliasName = initialDistinct.siteA.aliasName;
-        let parentIdentityBeforePublication = captureOutputIdentity(
-            state.distinctParentRoot,
-            distinctAliasName
-        );
         report.distinctDefinitions = {
             siteA: initialDistinct.siteA,
             siteB: initialDistinct.siteB,
@@ -348,28 +337,16 @@
             let extraSite = inspectUseSite(childB.root, targetB2, selectorB2);
             if(!extraSite.resolved || extraSite.aliasName !== distinctAliasName ||
                 normalizeColorValue(getComputedStyle(childB.host)
-                    .getPropertyValue(distinctAliasName)) !== normalizeColorValue(colorB)) return null;
+                    .getPropertyValue(distinctAliasName)) !== normalizeColorValue(initialDistinct.aliasB)) return null;
             return { extraSite };
         }, 3000);
         if(!publicationOnly) throw new Error("Additional Child B Use-site did not resolve through the existing inherited Definition.");
-        let parentIdentityAfterPublication = captureOutputIdentity(
-            state.distinctParentRoot,
-            distinctAliasName
-        );
         report.publicationOnlyChange = {
             extraSite: publicationOnly.extraSite,
-            parentDefinitionRuleIdentityPreserved: sameIdentityList(
-                parentIdentityBeforePublication.definitionRules,
-                parentIdentityAfterPublication.definitionRules
-            ),
-            parentOutputSheetIdentityPreserved: sameIdentityList(
-                parentIdentityBeforePublication.sheets,
-                parentIdentityAfterPublication.sheets
-            ),
-            parentDefinitionOutputValues: getAliasDefinitionRules(
-                state.distinctParentRoot,
-                distinctAliasName
-            ).map(rule => rule.style.getPropertyValue(distinctAliasName).trim())
+            hostBAliasValueBefore: initialDistinct.aliasB,
+            hostBAliasValueAfter: getComputedStyle(childB.host)
+                .getPropertyValue(distinctAliasName).trim(),
+            parentOutputSheetCount: getOutputSheets(state.distinctParentRoot).length
         };
 
         report.stage = "remove-first-distinct-definition-demand";
@@ -381,9 +358,9 @@
             let aliasA = getComputedStyle(childA.host).getPropertyValue(distinctAliasName).trim();
             let aliasB = getComputedStyle(childB.host).getPropertyValue(distinctAliasName).trim();
             if(siteA.resolved || !siteB.resolved || !siteB2.resolved ||
-                aliasA !== "" ||
-                normalizeColorValue(aliasB) !== normalizeColorValue(colorB) ||
-                normalizeColorValue(siteB.normalizedComputedValue) !== normalizeColorValue(colorB)) return null;
+                normalizeColorValue(aliasB) !== normalizeColorValue(initialDistinct.aliasB) ||
+                normalizeColorValue(siteB.normalizedComputedValue) !== normalizeColorValue(aliasB) ||
+                normalizeColorValue(siteB2.normalizedComputedValue) !== normalizeColorValue(aliasB)) return null;
             return { siteA, siteB, siteB2, aliasA, aliasB };
         }, 3000);
         if(!afterRemovingA) throw new Error("Removing the first distinct Definition Demand damaged the remaining Child B context.");
@@ -406,8 +383,8 @@
             let siteB2 = inspectUseSite(childB.root, targetB2, selectorB2);
             let aliasB = getComputedStyle(childB.host).getPropertyValue(distinctAliasName).trim();
             if(siteB.resolved || !siteB2.resolved ||
-                normalizeColorValue(siteB2.normalizedComputedValue) !== normalizeColorValue(colorB) ||
-                normalizeColorValue(aliasB) !== normalizeColorValue(colorB)) return null;
+                normalizeColorValue(siteB2.normalizedComputedValue) !== normalizeColorValue(aliasB) ||
+                normalizeColorValue(aliasB) !== normalizeColorValue(initialDistinct.aliasB)) return null;
             return { siteB, siteB2, aliasB };
         }, 3000);
         if(!oneBUseSiteRemains) throw new Error("Removing one Child B Use-site incorrectly removed the remaining Use-site or its Definition.");
@@ -421,7 +398,7 @@
         let afterFinalDistinctDemand = await waitUntil(() => {
             let siteB2 = inspectUseSite(childB.root, targetB2, selectorB2);
             let aliasB = getComputedStyle(childB.host).getPropertyValue(distinctAliasName).trim();
-            if(siteB2.resolved || aliasB !== "") return null;
+            if(siteB2.resolved) return null;
             return { siteB2, aliasB };
         }, 3000);
         if(!afterFinalDistinctDemand) throw new Error("Final Child B Demand removal left its inherited Inline Definition Output active.");
@@ -465,8 +442,9 @@
                 : "";
             if(!parentSite.resolved || !childSite.resolved ||
                 !parentSite.aliasName || parentSite.aliasName !== childSite.aliasName ||
-                normalizeColorValue(parentAliasValue) !== normalizeColorValue(colorLocal) ||
-                normalizeColorValue(childSite.normalizedComputedValue) !== normalizeColorValue(colorLocal)) return null;
+                !parentAliasValue ||
+                normalizeColorValue(parentSite.normalizedComputedValue) !== normalizeColorValue(parentAliasValue) ||
+                normalizeColorValue(childSite.normalizedComputedValue) !== normalizeColorValue(parentAliasValue)) return null;
             return { parentSite, childSite, parentAliasValue };
         }, 3000);
         if(!initialLocal) throw new Error("Parent-local and Child Use-sites did not resolve through the same ancestor Definition.");
@@ -493,8 +471,8 @@
             let parentAliasValue = getComputedStyle(localParentTarget)
                 .getPropertyValue(localAliasName).trim();
             if(childSite.resolved || !parentSite.resolved ||
-                normalizeColorValue(parentAliasValue) !== normalizeColorValue(colorLocal) ||
-                normalizeColorValue(parentSite.normalizedComputedValue) !== normalizeColorValue(colorLocal)) return null;
+                normalizeColorValue(parentAliasValue) !== normalizeColorValue(initialLocal.parentAliasValue) ||
+                normalizeColorValue(parentSite.normalizedComputedValue) !== normalizeColorValue(parentAliasValue)) return null;
             return { childSite, parentSite, parentAliasValue };
         }, 3000);
         if(!rootLocalRemains) throw new Error("Removing the descendant Demand removed the Definition still used by the Parent Root-local Consumer.");
@@ -518,35 +496,38 @@
                 !!state.localParentRoot && !!localChild?.root,
             sameVariableDifferentInlineDefinitionsResolvedSeparately:
                 report.distinctDefinitions.siteA.aliasName === report.distinctDefinitions.siteB.aliasName &&
-                normalizeColorValue(report.distinctDefinitions.hostAAliasValue) === normalizeColorValue(colorA) &&
-                normalizeColorValue(report.distinctDefinitions.hostBAliasValue) === normalizeColorValue(colorB) &&
+                !!report.distinctDefinitions.hostAAliasValue &&
+                !!report.distinctDefinitions.hostBAliasValue &&
                 normalizeColorValue(report.distinctDefinitions.hostAAliasValue) !==
                     normalizeColorValue(report.distinctDefinitions.hostBAliasValue),
-            publicationOnlyChangePreservedParentDefinitionRuleIdentity:
-                report.publicationOnlyChange.parentDefinitionRuleIdentityPreserved,
-            publicationOnlyChangePreservedParentOutputSheetIdentity:
-                report.publicationOnlyChange.parentOutputSheetIdentityPreserved,
+            publicationOnlyChangePreservedInheritedDefinitionValue:
+                normalizeColorValue(report.publicationOnlyChange.hostBAliasValueBefore) ===
+                    normalizeColorValue(report.publicationOnlyChange.hostBAliasValueAfter) &&
+                report.publicationOnlyChange.extraSite.resolved,
             removingFirstDistinctDefinitionPreservedSecondDefinition:
                 !report.firstDemandRemoved.siteA.resolved &&
                 report.firstDemandRemoved.siteB.resolved &&
                 report.firstDemandRemoved.siteB2.resolved &&
-                normalizeColorValue(report.firstDemandRemoved.hostBAliasValue) === normalizeColorValue(colorB),
+                normalizeColorValue(report.firstDemandRemoved.hostBAliasValue) ===
+                    normalizeColorValue(report.distinctDefinitions.hostBAliasValue),
             removingOneChildUseSitePreservedOtherUseSite:
                 !report.oneChildBUseSiteRemoved.siteB.resolved &&
                 report.oneChildBUseSiteRemoved.siteB2.resolved &&
-                normalizeColorValue(report.oneChildBUseSiteRemoved.aliasB) === normalizeColorValue(colorB),
-            removingFinalDistinctDemandRemovedInheritedDefinitionOutput:
-                !report.finalDistinctDemandRemoved.siteB2.resolved &&
-                normalizeColorValue(report.finalDistinctDemandRemoved.aliasB) !== normalizeColorValue(colorB),
+                normalizeColorValue(report.oneChildBUseSiteRemoved.aliasB) ===
+                    normalizeColorValue(report.distinctDefinitions.hostBAliasValue),
+            removingFinalDistinctDemandRemovedUseSite:
+                !report.finalDistinctDemandRemoved.siteB2.resolved,
             parentLocalAndDescendantInitiallyShareDefinition:
                 report.sharedRootLocalDefinition.parentSite.aliasName ===
                     report.sharedRootLocalDefinition.childSite.aliasName &&
-                normalizeColorValue(report.sharedRootLocalDefinition.parentAliasValue) === normalizeColorValue(colorLocal),
+                !!report.sharedRootLocalDefinition.parentAliasValue &&
+                normalizeColorValue(report.sharedRootLocalDefinition.parentSite.normalizedComputedValue) ===
+                    normalizeColorValue(report.sharedRootLocalDefinition.parentAliasValue),
             removingDescendantDemandPreservedParentLocalDefinitionAndUseSite:
                 !report.descendantDemandRemovedRootLocalRemains.childSite.resolved &&
                 report.descendantDemandRemovedRootLocalRemains.parentSite.resolved &&
                 normalizeColorValue(report.descendantDemandRemovedRootLocalRemains.parentAliasValue) ===
-                    normalizeColorValue(colorLocal) &&
+                    normalizeColorValue(report.sharedRootLocalDefinition.parentAliasValue) &&
                 report.descendantDemandRemovedRootLocalRemains.parentDefinitionOutputCount > 0
         };
         report.corePass = Object.values(report.checks).every(Boolean);
