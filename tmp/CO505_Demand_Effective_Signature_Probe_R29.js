@@ -1,6 +1,6 @@
 // Run in the DevTools Main World Console after loading Content CO508 and MAIN MA36.
-// Covers ordered unique Demand contributions, first-write-wins Context order, distinct inherited
-// Inline Definitions, Publication-only changes, duplicate shared Definition contributions, and ancestor-local Consumer preservation.
+// Covers ordered unique Demand contributions, repeated shared-definition Context, distinct inherited
+// Inline Definitions, Publication-only changes, and ancestor-local Consumer preservation.
 // Build IDs are checked before fixture creation.
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
