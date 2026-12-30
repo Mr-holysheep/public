@@ -434,9 +434,9 @@
                 .getPropertyValue(distinctAliasName).trim(),
             parentOutputSheetCount: getOutputSheets(state.distinctParentRoot).length
         };
-        let snapshotReuseObservation = await waitUntil(() => {
+        let collectSnapshotReuseEvents = () => {
             let instances = globalThis.__LDM_OUTPUT_LIFECYCLE_DIAG_INSTANCES__;
-            if(!Array.isArray(instances)) return null;
+            if(!Array.isArray(instances)) return [];
             let events = [];
             for(let instance of instances) {
                 for(let event of instance?.events || []) {
@@ -457,20 +457,25 @@
                     });
                 }
             }
-            return events.length ? events : null;
-        }, 3000);
+            return events;
+        };
+        let isSnapshotReuseHit = event =>
+            event?.previousMappingPresent === true &&
+            event.mappingReplaced === true &&
+            event.previousDocumentTokenMatches === true &&
+            event.previousDemandEffectiveSignatureMatches === true &&
+            event.demandOverlaySnapshotReuseByPhase?.color === true &&
+            event.demandOverlaySnapshotReuseByPhase?.["non-color"] === true;
+        let snapshotReuseHitEvent = await waitUntil(() =>
+            collectSnapshotReuseEvents().find(isSnapshotReuseHit) || null,
+        3000);
+        let snapshotReuseObservation = collectSnapshotReuseEvents();
         report.shadowRootSnapshotReuseRuntime = {
             parentHostId: distinctParentHostId,
             observationStartedAt: snapshotReuseObservationStartedAt,
-            events: snapshotReuseObservation || [],
-            hitEvent: (snapshotReuseObservation || []).find(event =>
-                event.previousMappingPresent &&
-                event.mappingReplaced &&
-                event.previousDocumentTokenMatches &&
-                event.previousDemandEffectiveSignatureMatches &&
-                event.demandOverlaySnapshotReuseByPhase?.color === true &&
-                event.demandOverlaySnapshotReuseByPhase?.["non-color"] === true
-            ) || null
+            events: snapshotReuseObservation,
+            hitEvent: snapshotReuseHitEvent ||
+                snapshotReuseObservation.find(isSnapshotReuseHit) || null
         };
 
         report.stage = "remove-first-distinct-definition-demand";
