@@ -1,6 +1,6 @@
 // Run in the DevTools Main World Console after loading Content CO508 and MAIN MA36.
 // Covers ordered unique Demand contributions, first-write-wins Context order, distinct inherited
-// Inline Definitions, Publication-only changes, and ancestor-local Consumer preservation.
+// Inline Definitions, Publication-only changes, duplicate shared Definition contributions, and ancestor-local Consumer preservation.
 // Build IDs are checked before fixture creation.
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
@@ -493,69 +493,152 @@
         };
 
 
-        let runOrderedContextFixture = async (id, firstFunction, secondFunction) => {
-            let parentHost = document.createElement("div");
-            state.orderParentHosts.push(parentHost);
-            document.body.append(parentHost);
-            let channelsName = "--co508-demand-context-channels-" + id + "-" + suffix;
-            let variableName = "--co508-demand-context-tone-" + id + "-" + suffix;
-            let parentSheet = new CSSStyleSheet();
-            parentSheet.replaceSync(":host { " + channelsName + ": 210 50% 50%; }");
-            let parentRoot = await createParentRoot(parentHost, parentSheet);
-            let firstSelector = ".co508-demand-context-" + id + "-first-" + suffix;
-            let secondSelector = ".co508-demand-context-" + id + "-second-" + suffix;
-            let first = await createChildRoot(
-                parentRoot,
-                "order-" + id + "-first",
-                variableName,
-                firstSelector,
-                document.createElement("span"),
-                firstFunction + "(var(" + channelsName + "))"
+        report.stage = "duplicate-shared-definition-context";
+        let sharedContext = {
+            parentHost: document.createElement("div"),
+            parentRoot: null,
+            parentTarget: document.createElement("span"),
+            firstChild: null,
+            secondChild: null,
+            channelsName: "--co508-demand-shared-channels-" + suffix,
+            toneName: "--co508-demand-shared-tone-" + suffix,
+            parentSelector: ".co508-demand-shared-parent-" + suffix,
+            firstSelector: ".co508-demand-shared-first-" + suffix,
+            secondSelector: ".co508-demand-shared-second-" + suffix
+        };
+        state.sharedContextFixture = sharedContext;
+        state.orderParentHosts.push(sharedContext.parentHost);
+        sharedContext.parentTarget.className = sharedContext.parentSelector.slice(1);
+        document.body.append(sharedContext.parentHost);
+        let sharedContextSheet = new CSSStyleSheet();
+        sharedContextSheet.replaceSync(
+            ":host { " + sharedContext.channelsName + ": 210 50% 50%; " +
+                sharedContext.toneName + ": rgb(var(" + sharedContext.channelsName + ")); }\\n" +
+            sharedContext.parentSelector + " { color: var(" + sharedContext.toneName + "); }"
+        );
+        sharedContext.parentRoot = await createParentRoot(
+            sharedContext.parentHost,
+            sharedContextSheet,
+            sharedContext.parentTarget
+        );
+        sharedContext.firstChild = await createChildRoot(
+            sharedContext.parentRoot,
+            "shared-context-first",
+            sharedContext.toneName,
+            sharedContext.firstSelector,
+            document.createElement("span")
+        );
+        let initialSharedContext = await waitUntil(() => {
+            let parentSite = inspectUseSite(
+                sharedContext.parentRoot,
+                sharedContext.parentTarget,
+                sharedContext.parentSelector
             );
-            let firstBefore = await waitUntil(() => {
-                let site = inspectUseSite(first.root, first.target, firstSelector);
-                return site.resolved ? site : null;
-            }, 3000);
-            if(!firstBefore) {
-                throw new Error("First " + firstFunction + " Demand did not resolve in " + id + " order fixture.");
-            }
-            let second = await createChildRoot(
-                parentRoot,
-                "order-" + id + "-second",
-                variableName,
-                secondSelector,
-                document.createElement("span"),
-                secondFunction + "(var(" + channelsName + "))"
+            let firstSite = inspectUseSite(
+                sharedContext.firstChild.root,
+                sharedContext.firstChild.target,
+                sharedContext.firstSelector
             );
-            let afterBoth = await waitUntil(() => {
-                let firstAfter = inspectUseSite(first.root, first.target, firstSelector);
-                let secondAfter = inspectUseSite(second.root, second.target, secondSelector);
-                if(!firstAfter.resolved || !secondAfter.resolved ||
-                    normalizeColorValue(firstAfter.computedValue) !==
-                        normalizeColorValue(firstBefore.computedValue)) return null;
-                return { firstAfter, secondAfter };
-            }, 3000);
-            if(!afterBoth) {
-                throw new Error("Adding " + secondFunction +
-                    " Demand changed the first " + firstFunction +
-                    " Context or failed to resolve in " + id + " order fixture.");
-            }
-            return {
-                firstFunction,
-                secondFunction,
-                firstBefore,
-                firstAfter: afterBoth.firstAfter,
-                secondAfter: afterBoth.secondAfter
-            };
+            if(!parentSite.resolved || !firstSite.resolved) return null;
+            return { parentSite, firstSite };
+        }, 3000);
+        if(!initialSharedContext) {
+            throw new Error("Initial Parent-local and first Child shared-context Use-sites did not resolve.");
+        }
+        sharedContext.secondChild = await createChildRoot(
+            sharedContext.parentRoot,
+            "shared-context-second",
+            sharedContext.toneName,
+            sharedContext.secondSelector,
+            document.createElement("span")
+        );
+        let duplicateSharedContext = await waitUntil(() => {
+            let parentSite = inspectUseSite(
+                sharedContext.parentRoot,
+                sharedContext.parentTarget,
+                sharedContext.parentSelector
+            );
+            let firstSite = inspectUseSite(
+                sharedContext.firstChild.root,
+                sharedContext.firstChild.target,
+                sharedContext.firstSelector
+            );
+            let secondSite = inspectUseSite(
+                sharedContext.secondChild.root,
+                sharedContext.secondChild.target,
+                sharedContext.secondSelector
+            );
+            if(!parentSite.resolved || !firstSite.resolved || !secondSite.resolved ||
+                normalizeColorValue(firstSite.computedValue) !==
+                    normalizeColorValue(initialSharedContext.firstSite.computedValue) ||
+                normalizeColorValue(parentSite.computedValue) !==
+                    normalizeColorValue(initialSharedContext.parentSite.computedValue)) return null;
+            return { parentSite, firstSite, secondSite };
+        }, 3000);
+        if(!duplicateSharedContext) {
+            throw new Error("Two Descendants demanding the same Parent-owned Definition did not preserve the shared RGB Context.");
+        }
+        report.duplicateSharedDefinitionContext = {
+            initial: initialSharedContext,
+            afterSecondDemand: duplicateSharedContext
         };
 
-        report.stage = "ordered-first-write-context-rgb-before-hsl";
-        let rgbFirst = await runOrderedContextFixture("rgb-first", "rgb", "hsl");
-        report.orderedContextRgbFirst = rgbFirst;
+        report.stage = "remove-one-shared-definition-demand";
+        sharedContext.firstChild.sourceRule.style.removeProperty("color");
+        let oneSharedDemandRemains = await waitUntil(() => {
+            let parentSite = inspectUseSite(
+                sharedContext.parentRoot,
+                sharedContext.parentTarget,
+                sharedContext.parentSelector
+            );
+            let firstSite = inspectUseSite(
+                sharedContext.firstChild.root,
+                sharedContext.firstChild.target,
+                sharedContext.firstSelector
+            );
+            let secondSite = inspectUseSite(
+                sharedContext.secondChild.root,
+                sharedContext.secondChild.target,
+                sharedContext.secondSelector
+            );
+            if(firstSite.resolved || !parentSite.resolved || !secondSite.resolved ||
+                normalizeColorValue(parentSite.computedValue) !==
+                    normalizeColorValue(initialSharedContext.parentSite.computedValue) ||
+                normalizeColorValue(secondSite.computedValue) !==
+                    normalizeColorValue(duplicateSharedContext.secondSite.computedValue)) return null;
+            return { parentSite, firstSite, secondSite };
+        }, 3000);
+        if(!oneSharedDemandRemains) {
+            throw new Error("Removing one shared Definition Demand damaged the remaining Child or Parent-local Consumer.");
+        }
+        report.oneSharedDefinitionDemandRemoved = oneSharedDemandRemains;
 
-        report.stage = "ordered-first-write-context-hsl-before-rgb";
-        let hslFirst = await runOrderedContextFixture("hsl-first", "hsl", "rgb");
-        report.orderedContextHslFirst = hslFirst;
+        report.stage = "remove-final-shared-definition-demand";
+        sharedContext.secondChild.sourceRule.style.removeProperty("color");
+        let finalSharedDemandRemoved = await waitUntil(() => {
+            let parentSite = inspectUseSite(
+                sharedContext.parentRoot,
+                sharedContext.parentTarget,
+                sharedContext.parentSelector
+            );
+            let secondSite = inspectUseSite(
+                sharedContext.secondChild.root,
+                sharedContext.secondChild.target,
+                sharedContext.secondSelector
+            );
+            let definitionOutputCount = getAliasDefinitionRules(
+                sharedContext.parentRoot,
+                initialSharedContext.parentSite.aliasName
+            ).length;
+            if(secondSite.resolved || !parentSite.resolved || definitionOutputCount < 1 ||
+                normalizeColorValue(parentSite.computedValue) !==
+                    normalizeColorValue(initialSharedContext.parentSite.computedValue)) return null;
+            return { parentSite, secondSite, definitionOutputCount };
+        }, 3000);
+        if(!finalSharedDemandRemoved) {
+            throw new Error("Removing the final descendant Demand removed the Parent-local Definition or Use-site.");
+        }
+        report.finalSharedDefinitionDemandRemoved = finalSharedDemandRemoved;
 
         report.stage = "final-assertions";
         report.checks = {
@@ -565,7 +648,8 @@
             bothFixturesReady:
                 !!state.distinctParentRoot && !!childA?.root && !!childB?.root &&
                 !!state.localParentRoot && !!localChild?.root &&
-                !!report.orderedContextRgbFirst && !!report.orderedContextHslFirst,
+                !!sharedContext.parentRoot && !!sharedContext.firstChild?.root &&
+                !!sharedContext.secondChild?.root,
             sameVariableDifferentInlineDefinitionsResolvedSeparately:
                 report.distinctDefinitions.siteA.aliasName === report.distinctDefinitions.siteB.aliasName &&
                 !!report.distinctDefinitions.hostAAliasValue &&
@@ -601,22 +685,22 @@
                 normalizeColorValue(report.descendantDemandRemovedRootLocalRemains.parentAliasValue) ===
                     normalizeColorValue(report.sharedRootLocalDefinition.parentAliasValue) &&
                 report.descendantDemandRemovedRootLocalRemains.parentDefinitionOutputCount > 0,
-            firstWriteContextPreservedRgbThenHsl:
-                report.orderedContextRgbFirst.firstBefore.resolved &&
-                report.orderedContextRgbFirst.firstAfter.resolved &&
-                report.orderedContextRgbFirst.secondAfter.resolved &&
-                report.orderedContextRgbFirst.firstAfter.aliasName ===
-                    report.orderedContextRgbFirst.secondAfter.aliasName &&
-                normalizeColorValue(report.orderedContextRgbFirst.firstBefore.computedValue) ===
-                    normalizeColorValue(report.orderedContextRgbFirst.firstAfter.computedValue),
-            firstWriteContextPreservedHslThenRgb:
-                report.orderedContextHslFirst.firstBefore.resolved &&
-                report.orderedContextHslFirst.firstAfter.resolved &&
-                report.orderedContextHslFirst.secondAfter.resolved &&
-                report.orderedContextHslFirst.firstAfter.aliasName ===
-                    report.orderedContextHslFirst.secondAfter.aliasName &&
-                normalizeColorValue(report.orderedContextHslFirst.firstBefore.computedValue) ===
-                    normalizeColorValue(report.orderedContextHslFirst.firstAfter.computedValue)
+            duplicateSharedDefinitionContributionPreservedContext:
+                report.duplicateSharedDefinitionContext.afterSecondDemand.parentSite.resolved &&
+                report.duplicateSharedDefinitionContext.afterSecondDemand.firstSite.resolved &&
+                report.duplicateSharedDefinitionContext.afterSecondDemand.secondSite.resolved &&
+                normalizeColorValue(report.duplicateSharedDefinitionContext.initial.parentSite.computedValue) ===
+                    normalizeColorValue(report.duplicateSharedDefinitionContext.afterSecondDemand.parentSite.computedValue) &&
+                normalizeColorValue(report.duplicateSharedDefinitionContext.initial.firstSite.computedValue) ===
+                    normalizeColorValue(report.duplicateSharedDefinitionContext.afterSecondDemand.firstSite.computedValue),
+            removingOneSharedDemandPreservedOtherDemand:
+                !report.oneSharedDefinitionDemandRemoved.firstSite.resolved &&
+                report.oneSharedDefinitionDemandRemoved.secondSite.resolved &&
+                report.oneSharedDefinitionDemandRemoved.parentSite.resolved,
+            removingFinalSharedDemandPreservedParentLocalConsumer:
+                !report.finalSharedDefinitionDemandRemoved.secondSite.resolved &&
+                report.finalSharedDefinitionDemandRemoved.parentSite.resolved &&
+                report.finalSharedDefinitionDemandRemoved.definitionOutputCount > 0
         };
         report.corePass = Object.values(report.checks).every(Boolean);
         report.stage = report.corePass ? "completed" : "failed";
@@ -644,11 +728,27 @@
             localChild: localChild
                 ? inspectUseSite(localChild.root, localChild.target, selectorLocalChild)
                 : null,
-            orderedContextChildren: state.extraChildren.map(child => ({
-                id: child.id,
-                selector: child.selector,
-                site: inspectUseSite(child.root, child.target, child.selector)
-            }))
+            sharedContext: state.sharedContextFixture ? {
+                parentSite: inspectUseSite(
+                    state.sharedContextFixture.parentRoot,
+                    state.sharedContextFixture.parentTarget,
+                    state.sharedContextFixture.parentSelector
+                ),
+                firstSite: state.sharedContextFixture.firstChild
+                    ? inspectUseSite(
+                        state.sharedContextFixture.firstChild.root,
+                        state.sharedContextFixture.firstChild.target,
+                        state.sharedContextFixture.firstSelector
+                    )
+                    : null,
+                secondSite: state.sharedContextFixture.secondChild
+                    ? inspectUseSite(
+                        state.sharedContextFixture.secondChild.root,
+                        state.sharedContextFixture.secondChild.target,
+                        state.sharedContextFixture.secondSelector
+                    )
+                    : null
+            } : null
         };
         report.stage = "failed";
         report.pass = false;
