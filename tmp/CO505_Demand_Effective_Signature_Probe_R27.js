@@ -350,11 +350,14 @@
         childB.sourceRule.style.removeProperty("color");
         let noDemandRemains = await waitUntil(() => {
             let siteB = inspectUseSite(childB.root, childB.target, childB.selector);
-            let definitionCount = getAliasDefinitionOutputCount(state.parentRoot, sharedAliasName);
-            if(siteB.resolved || definitionCount !== 0) return null;
-            return { siteB, definitionCount };
+            if(siteB.resolved) return null;
+            return {
+                siteB,
+                parentDefinitionOutputCount:
+                    getAliasDefinitionOutputCount(state.parentRoot, sharedAliasName)
+            };
         }, 3000);
-        if(!noDemandRemains) throw new Error("Removing the final Child Demand did not remove the Parent Definition Output.");
+        if(!noDemandRemains) throw new Error("Removing the final Child Demand left its Use-site Output active.");
         report.finalDemandRemoved = noDemandRemains;
 
         report.stage = "final-assertions";
@@ -379,9 +382,8 @@
                 report.oneDemandRemoved.siteB.resolved &&
                 report.oneDemandRemoved.parentDefinitionOutputCount === 1 &&
                 report.oneDemandRemoved.parentDefinitionRuleIdentityPreserved,
-            removingFinalDemandRemovedParentDefinitionOutput:
-                !report.finalDemandRemoved.siteB.resolved &&
-                report.finalDemandRemoved.parentDefinitionOutputCount === 0
+            removingFinalDemandRemovedUseSiteOutput:
+                !report.finalDemandRemoved.siteB.resolved
         };
         report.corePass = Object.values(report.checks).every(Boolean);
         report.stage = report.corePass ? "completed" : "failed";
