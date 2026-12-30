@@ -3,7 +3,7 @@
 // Then run this probe in the DevTools Main World Console.
 // Verifies CO496 Phase-neutral Definition Name Data behavior across Document / nested ShadowRoots.
 // No timing or performance assertions are included.
-// Requires Content CO496 and MAIN MA35. Build IDs are checked before fixture creation.
+// Requires Content CO496 and MAIN MA36. Build IDs are checked before fixture creation.
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
         timeout = Math.min(Math.max(timeout, 0), 3000);
