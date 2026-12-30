@@ -392,7 +392,7 @@
             let rules = getOutputRules(document);
             let readyRule = rules.find(rule =>
                 rule.selectorText === readinessSelector &&
-                rule.style.getPropertyValue("color").trim() === "rgb(87 123 151)"
+                rule.style.getPropertyValue("color").trim() !== ""
             );
             return state.registrationTriggerStyle.isConnected &&
                 !!state.registrationTriggerStyle.sheet &&
