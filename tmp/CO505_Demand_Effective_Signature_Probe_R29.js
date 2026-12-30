@@ -513,7 +513,7 @@
         let sharedContextSheet = new CSSStyleSheet();
         sharedContextSheet.replaceSync(
             ":host { " + sharedContext.channelsName + ": 210 50% 50%; " +
-                sharedContext.toneName + ": rgb(var(" + sharedContext.channelsName + ")); }\\n" +
+                sharedContext.toneName + ": rgb(var(" + sharedContext.channelsName + ")); }\n" +
             sharedContext.parentSelector + " { color: var(" + sharedContext.toneName + "); }"
         );
         sharedContext.parentRoot = await createParentRoot(
