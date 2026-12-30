@@ -776,7 +776,7 @@
                 relevantRules: relevantRules.slice(0, 40)
             };
         };
-                let alphaOutputByRoot = {
+        let alphaOutputByRoot = {
             document: inspectRootAlphaOutput(document, alphaSites.document.aliasName),
             parent: inspectRootAlphaOutput(parentRoot, alphaSites.parent.aliasName),
             child: inspectRootAlphaOutput(childRoot, alphaSites.child.aliasName)
@@ -837,70 +837,70 @@
         };
 
         report.stage = "document-alpha-definition-source-isolation";
-        let r11StyleAlphaName = "--co496-r11-style-alpha-" + suffix;
-        let r11StyleColorName = "--co496-r11-style-color-" + suffix;
-        let r11StylePlainColorName = "--co496-r11-style-plain-color-" + suffix;
-        let r11StyleSentinelColorName = "--co496-r11-style-sentinel-color-" + suffix;
-        let r11InlineAlphaName = "--co496-r11-inline-alpha-" + suffix;
-        let r11InlineColorName = "--co496-r11-inline-color-" + suffix;
-        let r11StyleSentinelClass = "co496-r11-sheet-sentinel-" + suffix;
+        let r12StyleAlphaName = "--co496-r12-style-alpha-" + suffix;
+        let r12StyleColorName = "--co496-r12-style-color-" + suffix;
+        let r12StylePlainColorName = "--co496-r12-style-plain-color-" + suffix;
+        let r12StyleSentinelColorName = "--co496-r12-style-sentinel-color-" + suffix;
+        let r12InlineAlphaName = "--co496-r12-inline-alpha-" + suffix;
+        let r12InlineColorName = "--co496-r12-inline-color-" + suffix;
+        let r12StyleSentinelClass = "co496-r12-sheet-sentinel-" + suffix;
         let beforeOutputSheetMarkers = getOutputSheets(document).map(sheet =>
             sheet.cssRules?.[0]?.style?.getPropertyValue("--ldm-output-sheet-marker")?.trim() || ""
         );
-        let r11StyleElement = document.createElement("style");
-        r11StyleElement.textContent = ":root { " +
-            r11StyleAlphaName + ": 0.42; " +
-            r11StyleColorName + ": rgb(45 105 165 / var(" + r11StyleAlphaName + ")); " +
-            r11StylePlainColorName + ": rgb(66 122 178); " +
-            r11StyleSentinelColorName + ": rgb(13 57 101); } " +
+        let r12StyleElement = document.createElement("style");
+        r12StyleElement.textContent = ":root { " +
+            r12StyleAlphaName + ": 0.42; " +
+            r12StyleColorName + ": rgb(45 105 165 / var(" + r12StyleAlphaName + ")); " +
+            r12StylePlainColorName + ": rgb(66 122 178); " +
+            r12StyleSentinelColorName + ": rgb(13 57 101); } " +
             ":host { " +
-            r11StyleAlphaName + ": 0.66; " +
-            r11StyleColorName + ": rgb(165 105 45 / var(" + r11StyleAlphaName + ")); " +
-            r11StylePlainColorName + ": rgb(178 122 66); } " +
-            "." + r11StyleSentinelClass + " { color: var(" + r11StyleSentinelColorName + "); } " +
-            ".co496-r11-sheet-plain-" + suffix + " { color: var(" + r11StylePlainColorName + "); } " +
-            ".co496-r11-sheet-alpha-" + suffix + " { color: var(" + r11StyleColorName + "); }";
-        document.head.append(r11StyleElement);
-        targetedElements.push(r11StyleElement);
+            r12StyleAlphaName + ": 0.66; " +
+            r12StyleColorName + ": rgb(165 105 45 / var(" + r12StyleAlphaName + ")); " +
+            r12StylePlainColorName + ": rgb(178 122 66); } " +
+            "." + r12StyleSentinelClass + " { color: var(" + r12StyleSentinelColorName + "); } " +
+            ".co496-r12-sheet-plain-" + suffix + " { color: var(" + r12StylePlainColorName + "); } " +
+            ".co496-r12-sheet-alpha-" + suffix + " { color: var(" + r12StyleColorName + "); }";
+        document.head.append(r12StyleElement);
+        targetedElements.push(r12StyleElement);
 
-        let r11StyleAlphaTarget = document.createElement("div");
-        r11StyleAlphaTarget.style.setProperty("color", "var(" + r11StyleColorName + ")");
-        document.body.append(r11StyleAlphaTarget);
-        targetedElements.push(r11StyleAlphaTarget);
+        let r12StyleAlphaTarget = document.createElement("div");
+        r12StyleAlphaTarget.style.setProperty("color", "var(" + r12StyleColorName + ")");
+        document.body.append(r12StyleAlphaTarget);
+        targetedElements.push(r12StyleAlphaTarget);
 
-        let r11StylePlainTarget = document.createElement("div");
-        r11StylePlainTarget.style.setProperty("color", "var(" + r11StylePlainColorName + ")");
-        document.body.append(r11StylePlainTarget);
-        targetedElements.push(r11StylePlainTarget);
+        let r12StylePlainTarget = document.createElement("div");
+        r12StylePlainTarget.style.setProperty("color", "var(" + r12StylePlainColorName + ")");
+        document.body.append(r12StylePlainTarget);
+        targetedElements.push(r12StylePlainTarget);
 
-        document.documentElement.style.setProperty(r11InlineAlphaName, "0.57");
+        document.documentElement.style.setProperty(r12InlineAlphaName, "0.57");
         document.documentElement.style.setProperty(
-            r11InlineColorName,
-            "rgb(165 105 45 / var(" + r11InlineAlphaName + "))"
+            r12InlineColorName,
+            "rgb(165 105 45 / var(" + r12InlineAlphaName + "))"
         );
-        cleanupDocumentRootInlineProperties.push(r11InlineAlphaName, r11InlineColorName);
+        cleanupDocumentRootInlineProperties.push(r12InlineAlphaName, r12InlineColorName);
 
-        let r11InlineTarget = document.createElement("div");
-        r11InlineTarget.style.setProperty("color", "var(" + r11InlineColorName + ")");
-        document.body.append(r11InlineTarget);
-        targetedElements.push(r11InlineTarget);
+        let r12InlineTarget = document.createElement("div");
+        r12InlineTarget.style.setProperty("color", "var(" + r12InlineColorName + ")");
+        document.body.append(r12InlineTarget);
+        targetedElements.push(r12InlineTarget);
 
-        let r11StyleSentinelTarget = document.createElement("div");
-        r11StyleSentinelTarget.className = r11StyleSentinelClass;
-        document.body.append(r11StyleSentinelTarget);
-        targetedElements.push(r11StyleSentinelTarget);
+        let r12StyleSentinelTarget = document.createElement("div");
+        r12StyleSentinelTarget.className = r12StyleSentinelClass;
+        document.body.append(r12StyleSentinelTarget);
+        targetedElements.push(r12StyleSentinelTarget);
 
-        let r11StylePlainSheetClass = "co496-r11-sheet-plain-" + suffix;
-        let r11StyleAlphaSheetClass = "co496-r11-sheet-alpha-" + suffix;
-        let r11StylePlainSheetTarget = document.createElement("div");
-        r11StylePlainSheetTarget.className = r11StylePlainSheetClass;
-        document.body.append(r11StylePlainSheetTarget);
-        targetedElements.push(r11StylePlainSheetTarget);
+        let r12StylePlainSheetClass = "co496-r12-sheet-plain-" + suffix;
+        let r12StyleAlphaSheetClass = "co496-r12-sheet-alpha-" + suffix;
+        let r12StylePlainSheetTarget = document.createElement("div");
+        r12StylePlainSheetTarget.className = r12StylePlainSheetClass;
+        document.body.append(r12StylePlainSheetTarget);
+        targetedElements.push(r12StylePlainSheetTarget);
 
-        let r11StyleAlphaSheetTarget = document.createElement("div");
-        r11StyleAlphaSheetTarget.className = r11StyleAlphaSheetClass;
-        document.body.append(r11StyleAlphaSheetTarget);
-        targetedElements.push(r11StyleAlphaSheetTarget);
+        let r12StyleAlphaSheetTarget = document.createElement("div");
+        r12StyleAlphaSheetTarget.className = r12StyleAlphaSheetClass;
+        document.body.append(r12StyleAlphaSheetTarget);
+        targetedElements.push(r12StyleAlphaSheetTarget);
 
         let inspectDocumentDefinition = (element, sourceAlphaName, sourceColorName) => {
             let site = inspectInlineUseSite(element, "color");
@@ -936,11 +936,11 @@
         };
         let inspectStyleSheetSentinel = () => inspectUseSite(
             document,
-            r11StyleSentinelTarget,
-            "." + r11StyleSentinelClass,
+            r12StyleSentinelTarget,
+            "." + r12StyleSentinelClass,
             "color"
         );
-        let r11SheetProcessing = await waitUntil(() => {
+        let r12SheetProcessing = await waitUntil(() => {
             let site = inspectStyleSheetSentinel();
             return site.resolved ? site : null;
         }, 3000);
@@ -951,32 +951,32 @@
                 aliasDefinitionCount: getAliasDefinitionOutputCount(document, site.aliasName)
             };
         };
-        let [r11StylePlainSheetConsumer, r11StyleAlphaSheetConsumer] = await Promise.all([
+        let [r12StylePlainSheetConsumer, r12StyleAlphaSheetConsumer] = await Promise.all([
             waitUntil(() => {
-                let site = inspectR11SheetConsumer(r11StylePlainSheetTarget, "." + r11StylePlainSheetClass);
+                let site = inspectR11SheetConsumer(r12StylePlainSheetTarget, "." + r12StylePlainSheetClass);
                 return site.resolved && site.aliasDefinitionCount > 0 ? site : null;
             }, 3000),
             waitUntil(() => {
-                let site = inspectR11SheetConsumer(r11StyleAlphaSheetTarget, "." + r11StyleAlphaSheetClass);
+                let site = inspectR11SheetConsumer(r12StyleAlphaSheetTarget, "." + r12StyleAlphaSheetClass);
                 return site.resolved && site.aliasDefinitionCount > 0 ? site : null;
             }, 3000)
         ]);
-        let [r11StyleResult, r11PlainResult, r11InlineResult] = await Promise.all([
+        let [r12StyleResult, r12PlainResult, r12InlineResult] = await Promise.all([
             waitUntil(() => {
                 let result = inspectDocumentDefinition(
-                    r11StyleAlphaTarget, r11StyleAlphaName, r11StyleColorName
+                    r12StyleAlphaTarget, r12StyleAlphaName, r12StyleColorName
                 );
                 return result.useSite.aliasName ? result : null;
             }, 3000),
             waitUntil(() => {
                 let result = inspectDocumentDefinition(
-                    r11StylePlainTarget, null, r11StylePlainColorName
+                    r12StylePlainTarget, null, r12StylePlainColorName
                 );
                 return result.useSite.aliasName ? result : null;
             }, 3000),
             waitUntil(() => {
                 let result = inspectDocumentDefinition(
-                    r11InlineTarget, r11InlineAlphaName, r11InlineColorName
+                    r12InlineTarget, r12InlineAlphaName, r12InlineColorName
                 );
                 return result.useSite.aliasName ? result : null;
             }, 3000)
@@ -984,19 +984,19 @@
         let afterOutputSheetMarkers = getOutputSheets(document).map(sheet =>
             sheet.cssRules?.[0]?.style?.getPropertyValue("--ldm-output-sheet-marker")?.trim() || ""
         );
-        let r11StyleSheetPresent = !!r11StyleElement.sheet &&
-            Array.from(document.styleSheets).includes(r11StyleElement.sheet);
+        let r12StyleSheetPresent = !!r12StyleElement.sheet &&
+            Array.from(document.styleSheets).includes(r12StyleElement.sheet);
         report.documentAlphaDefinitionSourceIsolation = {
             sourceSheet: {
-                connected: r11StyleElement.isConnected === true,
-                presentInDocumentStyleSheets: r11StyleSheetPresent,
-                cssRuleCount: r11StyleElement.sheet?.cssRules?.length ?? null,
-                sourceSheetProcessingConfirmed: !!r11SheetProcessing &&
-                    getAliasDefinitionOutputCount(document, r11SheetProcessing.aliasName) > 0,
-                sentinelAliasDefinitionCount: r11SheetProcessing
-                    ? getAliasDefinitionOutputCount(document, r11SheetProcessing.aliasName)
+                connected: r12StyleElement.isConnected === true,
+                presentInDocumentStyleSheets: r12StyleSheetPresent,
+                cssRuleCount: r12StyleElement.sheet?.cssRules?.length ?? null,
+                sourceSheetProcessingConfirmed: !!r12SheetProcessing &&
+                    getAliasDefinitionOutputCount(document, r12SheetProcessing.aliasName) > 0,
+                sentinelAliasDefinitionCount: r12SheetProcessing
+                    ? getAliasDefinitionOutputCount(document, r12SheetProcessing.aliasName)
                     : 0,
-                sentinel: r11SheetProcessing || inspectStyleSheetSentinel(),
+                sentinel: r12SheetProcessing || inspectStyleSheetSentinel(),
                 beforeOutputSheetMarkers,
                 afterOutputSheetMarkers
             },
@@ -1007,38 +1007,38 @@
                 aliasDefinitionCount: alphaOutputByRoot.document.aliasDefinitionCount,
                 aliasDefinitions: alphaOutputByRoot.document.aliasDefinitions
             },
-            documentStyleAlphaDefinition: r11StyleResult ||
-                inspectDocumentDefinition(r11StyleAlphaTarget, r11StyleAlphaName, r11StyleColorName),
-            documentStylePlainDefinition: r11PlainResult ||
-                inspectDocumentDefinition(r11StylePlainTarget, null, r11StylePlainColorName),
-            documentStyleAlphaSheetConsumer: r11StyleAlphaSheetConsumer ||
-                inspectR11SheetConsumer(r11StyleAlphaSheetTarget, "." + r11StyleAlphaSheetClass),
-            documentStylePlainSheetConsumer: r11StylePlainSheetConsumer ||
-                inspectR11SheetConsumer(r11StylePlainSheetTarget, "." + r11StylePlainSheetClass),
+            documentStyleAlphaDefinition: r12StyleResult ||
+                inspectDocumentDefinition(r12StyleAlphaTarget, r12StyleAlphaName, r12StyleColorName),
+            documentStylePlainDefinition: r12PlainResult ||
+                inspectDocumentDefinition(r12StylePlainTarget, null, r12StylePlainColorName),
+            documentStyleAlphaSheetConsumer: r12StyleAlphaSheetConsumer ||
+                inspectR11SheetConsumer(r12StyleAlphaSheetTarget, "." + r12StyleAlphaSheetClass),
+            documentStylePlainSheetConsumer: r12StylePlainSheetConsumer ||
+                inspectR11SheetConsumer(r12StylePlainSheetTarget, "." + r12StylePlainSheetClass),
             documentStyleHostDuplicateMode: {
-                sourceHasRootAndHostRules: Array.from(r11StyleElement.sheet?.cssRules || [])
+                sourceHasRootAndHostRules: Array.from(r12StyleElement.sheet?.cssRules || [])
                     .some(rule => rule.selectorText === ":root") &&
-                    Array.from(r11StyleElement.sheet?.cssRules || [])
+                    Array.from(r12StyleElement.sheet?.cssRules || [])
                     .some(rule => rule.selectorText === ":host"),
-                alphaDefinitionSelectors: (r11StyleResult ||
-                    inspectDocumentDefinition(r11StyleAlphaTarget, r11StyleAlphaName, r11StyleColorName))
+                alphaDefinitionSelectors: (r12StyleResult ||
+                    inspectDocumentDefinition(r12StyleAlphaTarget, r12StyleAlphaName, r12StyleColorName))
                     .aliasDefinitions.map(item => item.selector),
-                plainDefinitionSelectors: (r11PlainResult ||
-                    inspectDocumentDefinition(r11StylePlainTarget, null, r11StylePlainColorName))
+                plainDefinitionSelectors: (r12PlainResult ||
+                    inspectDocumentDefinition(r12StylePlainTarget, null, r12StylePlainColorName))
                     .aliasDefinitions.map(item => item.selector)
             },
-            documentElementInline: r11InlineResult ||
-                inspectDocumentDefinition(r11InlineTarget, r11InlineAlphaName, r11InlineColorName)
+            documentElementInline: r12InlineResult ||
+                inspectDocumentDefinition(r12InlineTarget, r12InlineAlphaName, r12InlineColorName)
         };
         report.documentAlphaDefinitionSourceIsolation.pass =
-            !!r11SheetProcessing &&
-            !!r11StyleResult &&
-            r11StyleResult.aliasDefinitionCount > 0 &&
-            r11StyleResult.aliasDefinitions.every(item => item.alphaReferenceCount === 1) &&
-            !!r11PlainResult &&
-            r11PlainResult.aliasDefinitionCount > 0 &&
-            !!r11InlineResult &&
-            r11InlineResult.useSite.resolved;
+            !!r12SheetProcessing &&
+            !!r12StyleResult &&
+            r12StyleResult.aliasDefinitionCount > 0 &&
+            r12StyleResult.aliasDefinitions.every(item => item.alphaReferenceCount === 1) &&
+            !!r12PlainResult &&
+            r12PlainResult.aliasDefinitionCount > 0 &&
+            !!r12InlineResult &&
+            r12InlineResult.useSite.resolved;
 
         report.stage = "inline-definition-value-mutation";
         let previousChildInlineValue = initial.childInline.normalizedAliasValue;
