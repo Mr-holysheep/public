@@ -266,11 +266,16 @@
         let bothPhasesBaselineCurrent =
             response.baselineCurrentByPhase?.color === true &&
             response.baselineCurrentByPhase?.["non-color"] === true;
-        let inlineFixtureReady =
-            (response.fixtureCounts?.color?.sourceInlineRecordCount || 0) > 0 &&
-            (response.fixtureCounts?.color?.inheritedInlineRecordCount || 0) > 0 &&
-            (response.fixtureCounts?.["non-color"]?.sourceInlineRecordCount || 0) > 0 &&
-            (response.fixtureCounts?.["non-color"]?.inheritedInlineRecordCount || 0) > 0;
+        let sourceFixtureReady = ["color", "non-color"].every(phase =>
+            (response.fixtureCounts?.[phase]?.sourceSheetCount || 0) > 0 &&
+            (response.fixtureCounts?.[phase]?.inheritedSheetCount || 0) > 0 &&
+            (response.fixtureCounts?.[phase]?.sourceMutationRevisionCount || 0) > 0 &&
+            (response.fixtureCounts?.[phase]?.inheritedMutationRevisionCount || 0) > 0 &&
+            (response.fixtureCounts?.[phase]?.sourceDeclarationCommitRevisionCount || 0) > 0 &&
+            (response.fixtureCounts?.[phase]?.inheritedDeclarationCommitRevisionCount || 0) > 0 &&
+            (response.fixtureCounts?.[phase]?.sourceInlineRecordCount || 0) > 0 &&
+            (response.fixtureCounts?.[phase]?.inheritedInlineRecordCount || 0) > 0
+        );
         let rebuildChecks = response.rebuildMatrix || [];
         report.checks = {
             buildIdsMatch:
@@ -279,7 +284,7 @@
             initialInheritedUseSiteResolved: initialUseSite.resolved === true,
             bothPhaseBaseIdentityInitiallyCurrent: bothPhasesBaselineCurrent,
             allIdentityMismatchCasesRejected: allGuardCasesRejected,
-            ownAndInheritedInlineFixturesPresent: inlineFixtureReady,
+            ownAndInheritedSheetAndInlineFixturesPresent: sourceFixtureReady,
             colorPhaseMismatchRebuiltOnlyColorBase:
                 rebuildChecks[0]?.targetPhase === "color" &&
                 rebuildChecks[0]?.ok === true &&
