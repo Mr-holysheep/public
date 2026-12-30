@@ -1,4 +1,4 @@
-// Run in the DevTools Main World Console after loading Content CO506 and MAIN MA36.
+// Run in the DevTools Main World Console after loading Content CO507 and MAIN MA36.
 // Verifies Mapping-effective Demand Signature behavior with two child ShadowRoots
 // sharing one ancestor-owned Custom Property Definition.
 // Build IDs are checked before fixture creation.
@@ -14,9 +14,9 @@
         return null;
     };
     let report = {
-        test: "CO506 Demand-effective Signature Correctness R27",
+        test: "CO507 Demand-effective Signature Correctness R27",
         expectedBuild: {
-            content: "LDM-CONTENT-20261230-CO506",
+            content: "LDM-CONTENT-20261230-CO507",
             main: "LDM-MAIN-20261230-MA36"
         },
         build: { content: null, main: null },
@@ -38,13 +38,13 @@
         report.pass = report.stage === "completed" &&
             Object.values(report.checks).every(Boolean);
         state.report = report;
-        console.log("[LDM CO506 DEMAND EFFECTIVE SIGNATURE R27]", report);
+        console.log("[LDM CO507 DEMAND EFFECTIVE SIGNATURE R27]", report);
         console.log(report.pass
-            ? "[LDM CO506 DEMAND EFFECTIVE SIGNATURE R27] ALL PASS"
-            : "[LDM CO506 DEMAND EFFECTIVE SIGNATURE R27] HAS FAILURES");
+            ? "[LDM CO507 DEMAND EFFECTIVE SIGNATURE R27] ALL PASS"
+            : "[LDM CO507 DEMAND EFFECTIVE SIGNATURE R27] HAS FAILURES");
         return report;
     };
-    let requestId = "CO506-DEMAND-EFFECTIVE-" + Date.now();
+    let requestId = "CO507-DEMAND-EFFECTIVE-" + Date.now();
     let contentResponse = null;
     let mainResponse = null;
     let buildHandler = event => {
@@ -81,7 +81,7 @@
         report.build.main !== report.expectedBuild.main) {
         report.error = "Build ID mismatch";
         alert(
-            "[LDM CO506 Demand-effective Signature] Build ID mismatch.\n" +
+            "[LDM CO507 Demand-effective Signature] Build ID mismatch.\n" +
             "Expected Content: " + report.expectedBuild.content + "\n" +
             "Actual Content: " + report.build.content + "\n" +
             "Expected MAIN: " + report.expectedBuild.main + "\n" +
@@ -91,7 +91,7 @@
         return finish();
     }
 
-    let previous = globalThis.__LDM_CO506_DEMAND_EFFECTIVE_R27__;
+    let previous = globalThis.__LDM_CO507_DEMAND_EFFECTIVE_R27__;
     if(typeof previous?.cleanup === "function") previous.cleanup();
 
     let suffix = Date.now().toString(36);
@@ -121,7 +121,7 @@
         try { state.parentHost?.remove(); } catch(error) {}
     };
     state.cleanup = cleanup;
-    globalThis.__LDM_CO506_DEMAND_EFFECTIVE_R27__ = state;
+    globalThis.__LDM_CO507_DEMAND_EFFECTIVE_R27__ = state;
 
     let isOutputSheet = sheet => {
         try {
