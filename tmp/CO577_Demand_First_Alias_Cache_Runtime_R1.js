@@ -45,7 +45,7 @@ console.log("[LDM CO577 R1] Demand-first / Definition-first Alias Cache probe st
     window.removeEventListener("ldm-main-build-id-response-v1-event", mainHandler);
     window.removeEventListener("ldm-content-build-id-response-v1-event", contentHandler);
     let expectedMain = "LDM-MAIN-20261230-MA36";
-    let expectedContent = "LDM-CONTENT-20270101-CO577";
+    let expectedContent = "LDM-CONTENT-20270101-CO578";
     let report = {
         test: "CO577 Demand-first Alias Cache and Definition-first switch strategy",
         build: {
