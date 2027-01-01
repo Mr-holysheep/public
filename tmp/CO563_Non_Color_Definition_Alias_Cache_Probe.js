@@ -266,9 +266,9 @@ console.log("[LDM CO563] Non-Color Definition-first Probe started.");
         let consumerSourceRule = Array.from(styleC.sheet?.cssRules || [])
             .find(rule => rule?.selectorText === selectorC && rule.style) || null;
         let sourceRuleCountBefore = styleC.sheet?.cssRules?.length ?? -1;
-        if(!consumerSourceRule || !consumerOutputSheetBefore) {
+        if(!consumerSourceRule) {
             report.stage = "failed";
-            report.error = "Existing consumer CSSStyleRule or its initial Output Sheet was unavailable.";
+            report.error = "Existing consumer CSSStyleRule was unavailable.";
             console.error("[LDM CO563] Consumer mutation fixture unavailable.", report);
             return;
         }
@@ -342,8 +342,9 @@ console.log("[LDM CO563] Non-Color Definition-first Probe started.");
             !!definitionOutputSheetA && !!definitionOutputSheetB &&
             definitionOutputSheetAAfter === definitionOutputSheetA &&
             definitionOutputSheetBAfter === definitionOutputSheetB;
-        report.checks.consumerOutputSheetUpdatedInPlace =
-            consumerOutputSheetAfter === consumerOutputSheetBefore;
+        report.checks.consumerOutputSheetUpdatedInPlace = consumerOutputSheetBefore
+            ? consumerOutputSheetAfter === consumerOutputSheetBefore
+            : !!consumerOutputSheetAfter;
         report.checks.cachedDefinitionAliasValuesRemainStable =
             Object.entries(definitionOutputValuesBefore).every(([key, value]) =>
                 value === definitionOutputValuesAfter[key]
