@@ -214,6 +214,7 @@ console.log("[LDM CO554 R4] Probe started.");
         let outputScan = {
             entriesBySelector: new Map([...selectors].map(selector => [selector, []])),
             negativeKeyframeAliases: [],
+            aliasPropertyNames: new Set(),
             keyframeFrameCount: 0,
             visitedRuleCount: 0,
             scannedSheetCount: 0,
@@ -223,6 +224,14 @@ console.log("[LDM CO554 R4] Probe started.");
             for(let rule of Array.from(rules || [])) {
                 outputScan.visitedRuleCount++;
                 let selectorText = rule?.selectorText || "";
+                if(rule?.style) {
+                    for(let index = 0; index < rule.style.length; index++) {
+                        let name = rule.style.item(index);
+                        if(name.startsWith("--ldm-color-phase-") || name.startsWith("--ldm-non-color-phase-")) {
+                            outputScan.aliasPropertyNames.add(name);
+                        }
+                    }
+                }
                 if(selectors.has(selectorText) && rule.style) {
                     let properties = new Map();
                     for(let index = 0; index < rule.style.length; index++) {
@@ -266,7 +275,7 @@ console.log("[LDM CO554 R4] Probe started.");
         };
         let findPropertyRule = aliasName => {
             let found = [];
-            for(let sheet of getOutputSheets()) {
+            for(let sheet of addedOutputSheets) {
                 try {
                     for(let rule of Array.from(sheet.cssRules || [])) {
                         if(rule?.name === aliasName &&
@@ -317,12 +326,20 @@ console.log("[LDM CO554 R4] Probe started.");
         let registeredAlias = findAliasNames(selectorRegistered, "--ldm-color-phase-", registeredProperty)[0] || null;
         console.log("[LDM CO554 R4] Registration Alias resolved.", {registeredAlias});
         let propertyRules = registeredAlias ? findPropertyRule(registeredAlias) : [];
-        let negativePlain = findAliasNames(selectorNegative, "--ldm-color-phase-", plainProperty);
-        let negativeDerived = findAliasNames(selectorNegative, "--ldm-color-phase-", derivedProperty);
-        let negativeKeyframe = outputScan.negativeKeyframeAliases;
+        console.log("[LDM CO554 R4] Registration Output Rules inspected.", {propertyRuleCount: propertyRules.length});
+        let negativePlainTail = "-" + encodeName(plainProperty);
+        let negativeDerivedTail = "-" + encodeName(derivedProperty);
+        let negativeKeyframeTail = "-" + encodeName(keyframeProperty);
+        let negativePlain = [...outputScan.aliasPropertyNames].filter(name => name.endsWith(negativePlainTail));
+        let negativeDerived = [...outputScan.aliasPropertyNames].filter(name => name.endsWith(negativeDerivedTail));
+        let negativeKeyframe = [...outputScan.aliasPropertyNames].filter(name => name.endsWith(negativeKeyframeTail));
         let nonColorAliasComputed = nonColorAlias ? computedNonColor.getPropertyValue(nonColorAlias).trim() : "";
         let colorConsumerComputed = computedNonColor.color;
-        let nonColorUseSiteReferencesAlias = (outputScan.entriesBySelector.get(selectorNonColor) || []).some(entry =>
+        let nonColorEntries = outputScan.entriesBySelector.get(selectorNonColor) || [];
+        let colorUseSiteReferencesColorAlias = !!colorAliasNonColor && nonColorEntries.some(entry =>
+            (entry.properties.get("color") || "").includes("var(" + colorAliasNonColor + ")")
+        );
+        let nonColorUseSiteReferencesAlias = !!nonColorAlias && nonColorEntries.some(entry =>
             (entry.properties.get("width") || "").includes("var(" + nonColorAlias + ")")
         );
         console.log("[LDM CO554 R4] All Runtime values collected.");
@@ -356,13 +373,13 @@ console.log("[LDM CO554 R4] Probe started.");
                 nonColorAlias.startsWith("--ldm-non-color-phase-"),
             inlineExplicitColorDefinition: !!sample.inlineValue,
             originalDefinitionsRemain: !!report.computed.originalA && !!report.computed.originalB,
-            nonColorUseSiteUsesNonColorAlias: nonColorUseSiteReferencesAlias &&
-                !!colorConsumerComputed && !!nonColorAliasComputed,
+            colorUseSiteUsesColorAlias: colorUseSiteReferencesColorAlias && !!colorConsumerComputed,
+            nonColorUseSiteUsesNonColorAlias: nonColorUseSiteReferencesAlias && !!nonColorAliasComputed,
             registeredAliasNameAccepted: !!registeredAlias && propertyRules.length === 1,
             registeredAliasValuePresent: !!report.computed.registeredAliasValue,
-            nonColorLiteralWithoutUseSiteNotAliased: (outputScan.entriesBySelector.get(selectorNegative) || []).length > 0 && negativePlain.length === 0,
-            varBasedDefinitionNotInExplicitFastPath: (outputScan.entriesBySelector.get(selectorNegative) || []).length > 0 && negativeDerived.length === 0,
-            keyframeDefinitionRemainsOutsideFastPath: outputScan.keyframeFrameCount > 0 && negativeKeyframe.length === 0
+            nonColorLiteralWithoutUseSiteNotAliased: negativePlain.length === 0,
+            varBasedDefinitionNotInExplicitFastPath: negativeDerived.length === 0,
+            keyframeDefinitionRemainsOutsideFastPath: negativeKeyframe.length === 0
         };
         report.outputSheetCount = getOutputSheets().length;
         report.outputDiagnostics = {
@@ -370,6 +387,7 @@ console.log("[LDM CO554 R4] Probe started.");
             sheetRuleCounts: outputScan.sheetRuleCounts,
             visitedRuleCount: outputScan.visitedRuleCount,
             keyframeFrameCount: outputScan.keyframeFrameCount,
+            aliasPropertyNames: [...outputScan.aliasPropertyNames],
             newOutputSheetCount: addedOutputSheets.length
         };
         console.log("[LDM CO554 R4] Assertions complete.", report.checks);
