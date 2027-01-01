@@ -50,7 +50,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         build: { main: actualMainBuildId, content: actualContentBuildId },
         expectedBuild: {
             main: "LDM-MAIN-20261230-MA36",
-            content: "LDM-CONTENT-20270101-CO557"
+            content: "LDM-CONTENT-20270101-CO558"
         },
         stage: "build-handshake",
         pass: false,
