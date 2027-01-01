@@ -76,7 +76,7 @@ console.log("[LDM CO563 R8] Color Definition Transformation Diagnostic started."
         build: { main: actualMainBuildId, content: actualContentBuildId },
         expectedBuild: {
             main: "LDM-MAIN-20261230-MA36",
-            content: "LDM-CONTENT-20270101-CO567"
+            content: "LDM-CONTENT-20270101-CO568"
         },
         stage: "build-handshake",
         pass: false,
