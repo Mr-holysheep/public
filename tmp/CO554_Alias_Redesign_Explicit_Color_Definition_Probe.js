@@ -1,4 +1,5 @@
 // Run in the DevTools Main World Console after the page and LDM have settled.
+console.log("[LDM CO554 R2] Probe started.");
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
         let deadline = Date.now() + Math.min(timeout, 3000);
@@ -38,11 +39,17 @@
         bubbles: false,
         composed: false
     }));
+    console.log("[LDM CO554 R2] Build ID queries dispatched.", { requestId });
     let handshakeReady = await waitUntil(() => mainBuildResponse && contentBuildResponse, 1000);
     window.removeEventListener("ldm-main-build-id-response-v1-event", mainBuildHandler);
     window.removeEventListener("ldm-content-build-id-response-v1-event", contentBuildHandler);
     let actualMainBuildId = mainBuildResponse?.buildId || "(no response)";
     let actualContentBuildId = contentBuildResponse?.buildId || "(no response)";
+    console.log("[LDM CO554 R2] Build handshake response.", {
+        handshakeReady,
+        main: actualMainBuildId,
+        content: actualContentBuildId
+    });
     let report = {
         test: "CO554 Alias Redesign: Explicit Color Definition Fast Path and Deterministic Names",
         build: {
@@ -84,9 +91,10 @@
     if(!document.head || !document.body || !adoptedStyleSheetsAvailable) {
         report.error = "Document fixture host or adoptedStyleSheets unavailable.";
         report.stage = "failed";
-        console.error("[LDM CO554 ALIAS REDESIGN]", report);
+        console.error("[LDM CO554 R2] Fixture host unavailable.", report);
         return;
     }
+    console.log("[LDM CO554 R2] Document fixture host ready.");
     let previousProbe = globalThis.__LDM_CO554_ALIAS_REDESIGN_PROBE__;
     try { previousProbe?.cleanup?.(); } catch(error) {}
     let suffix = Date.now().toString(36);
@@ -164,6 +172,10 @@
             targetRegistered,
             targetInline
         );
+        console.log("[LDM CO554 R2] Fixtures inserted; waiting for Alias Output.", {
+            suffix,
+            outputSheetCount: Array.from(document.adoptedStyleSheets || []).length
+        });
         let encodeName = name => Array.from(name, character =>
             character.codePointAt(0).toString(16)
         ).join("-");
@@ -253,9 +265,10 @@
             report.stage = "failed";
             report.error = "Timed out waiting for explicit Color and Non-Color Alias outputs.";
             report.outputSheetCount = getOutputSheets().length;
-            console.error("[LDM CO554 ALIAS REDESIGN]", report);
+            console.error("[LDM CO554 R2] Alias output wait failed.", report);
             return;
         }
+        console.log("[LDM CO554 R2] Alias Output detected.", sample);
         let colorAliasA = sample.colorA[0];
         let colorAliasB = sample.colorB[0];
         let colorAliasNonColor = sample.colorNonColor[0];
@@ -333,7 +346,7 @@
         report.outputSheetCount = getOutputSheets().length;
         report.stage = "completed";
         report.pass = Object.values(report.checks).every(Boolean);
-        console[report.pass ? "log" : "error"]("[LDM CO554 ALIAS REDESIGN]", report);
+        console[report.pass ? "log" : "error"]("[LDM CO554 R2] Final report.", report);
     } catch(error) {
         report.stage = "failed";
         report.error = String(error);
@@ -341,4 +354,6 @@
     } finally {
         cleanup();
     }
-})();
+})().catch(error => {
+    console.error("[LDM CO554 R2] Uncaught Probe error.", error);
+});
