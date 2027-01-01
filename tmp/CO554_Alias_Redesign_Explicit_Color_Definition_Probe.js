@@ -1,5 +1,5 @@
 // Run in the DevTools Main World Console after the page and LDM have settled.
-console.log("[LDM CO554 R3] Probe started.");
+console.log("[LDM CO554 R4] Probe started.");
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
         let deadline = Date.now() + Math.min(timeout, 3000);
@@ -39,13 +39,13 @@ console.log("[LDM CO554 R3] Probe started.");
         bubbles: false,
         composed: false
     }));
-    console.log("[LDM CO554 R3] Build ID queries dispatched.", { requestId });
+    console.log("[LDM CO554 R4] Build ID queries dispatched.", { requestId });
     let handshakeReady = await waitUntil(() => mainBuildResponse && contentBuildResponse, 1000);
     window.removeEventListener("ldm-main-build-id-response-v1-event", mainBuildHandler);
     window.removeEventListener("ldm-content-build-id-response-v1-event", contentBuildHandler);
     let actualMainBuildId = mainBuildResponse?.buildId || "(no response)";
     let actualContentBuildId = contentBuildResponse?.buildId || "(no response)";
-    console.log("[LDM CO554 R3] Build handshake response.", {
+    console.log("[LDM CO554 R4] Build handshake response.", {
         handshakeReady,
         main: actualMainBuildId,
         content: actualContentBuildId
@@ -72,7 +72,7 @@ console.log("[LDM CO554 R3] Probe started.");
         actualContentBuildId !== report.expectedBuild.content) {
         report.error = "Build ID mismatch.";
         report.stage = "failed";
-        console.error("[LDM CO554 R3] Probe failed.", report);
+        console.error("[LDM CO554 R4] Probe failed.", report);
         alert(
             "[LDM CO554 Alias Redesign] Build ID mismatch.\n" +
             "Expected MAIN: " + report.expectedBuild.main + "\n" +
@@ -91,10 +91,10 @@ console.log("[LDM CO554 R3] Probe started.");
     if(!document.head || !document.body || !adoptedStyleSheetsAvailable) {
         report.error = "Document fixture host or adoptedStyleSheets unavailable.";
         report.stage = "failed";
-        console.error("[LDM CO554 R3] Fixture host unavailable.", report);
+        console.error("[LDM CO554 R4] Fixture host unavailable.", report);
         return;
     }
-    console.log("[LDM CO554 R3] Document fixture host ready.");
+    console.log("[LDM CO554 R4] Document fixture host ready.");
     let previousProbe = globalThis.__LDM_CO554_ALIAS_REDESIGN_PROBE__;
     try { previousProbe?.cleanup?.(); } catch(error) {}
     let suffix = Date.now().toString(36);
@@ -128,7 +128,7 @@ console.log("[LDM CO554 R3] Probe started.");
     styleA.textContent = [
         "@property " + registeredProperty + " { syntax: \"<color>\"; inherits: true; initial-value: rgb(12 34 56); }",
         selectorA + " { " + sharedProperty + ": rgb(29 50 71); }",
-        selectorNonColor + " { " + nonColorProperty + ": rgb(41 62 83); background-color: var(" + nonColorProperty + "); }",
+        selectorNonColor + " { " + nonColorProperty + ": rgb(41 62 83); color: var(" + nonColorProperty + "); width: var(" + nonColorProperty + "); }",
         selectorNegative + " { " + plainProperty + ": 17px; " + derivedProperty + ": var(" + sharedProperty + "); }",
         selectorRegistered + " { " + registeredProperty + ": rgb(53 74 95); }",
         "@keyframes co554-keyframe-" + suffix + " { from { " + keyframeProperty + ": rgb(65 86 107); } to { " + keyframeProperty + ": rgb(76 97 118); } }"
@@ -173,7 +173,7 @@ console.log("[LDM CO554 R3] Probe started.");
             targetRegistered,
             targetInline
         );
-        console.log("[LDM CO554 R3] Fixtures inserted; waiting for new Output Sheets.", {
+        console.log("[LDM CO554 R4] Fixtures inserted; waiting for new Output Sheets.", {
             suffix,
             baselineAdoptedStyleSheetCount: baselineAdoptedStyleSheetObjects.size
         });
@@ -203,10 +203,10 @@ console.log("[LDM CO554 R3] Probe started.");
                 currentOutputSheetCount: getOutputSheets().length,
                 addedOutputSheetCount: getOutputSheets().filter(sheet => !baselineAdoptedStyleSheetObjects.has(sheet)).length
             };
-            console.error("[LDM CO554 R3] Output Sheet wait failed.", report);
+            console.error("[LDM CO554 R4] Output Sheet wait failed.", report);
             return;
         }
-        console.log("[LDM CO554 R3] New Output Sheets detected.", {
+        console.log("[LDM CO554 R4] New Output Sheets detected.", {
             addedOutputSheetCount: addedOutputSheets.length,
             currentOutputSheetCount: getOutputSheets().length
         });
@@ -293,31 +293,39 @@ console.log("[LDM CO554 R3] Probe started.");
             ? getComputedStyle(targetInline).getPropertyValue(inlineAlias).trim()
             : "";
         let sample = { colorA, colorB, colorNonColor, nonColor, inlineAlias, inlineValue };
-        console.log("[LDM CO554 R3] Targeted Output CSSOM scan complete.", {
+        console.log("[LDM CO554 R4] Targeted Output CSSOM scan complete.", {
             scannedSheetCount: outputScan.scannedSheetCount,
             sheetRuleCounts: outputScan.sheetRuleCounts,
             visitedRuleCount: outputScan.visitedRuleCount,
             selectorEntryCounts: Object.fromEntries([...outputScan.entriesBySelector].map(([selector, entries]) => [selector, entries.length])),
             aliases: sample
         });
+        console.log("[LDM CO554 R4] Alias names resolved.", {sample});
         let colorAliasA = sample.colorA[0] || null;
         let colorAliasB = sample.colorB[0] || null;
         let colorAliasNonColor = sample.colorNonColor[0] || null;
         let nonColorAlias = sample.nonColor[0] || null;
+        console.log("[LDM CO554 R4] Computed-style reads starting.");
         let computedA = getComputedStyle(targetA);
+        console.log("[LDM CO554 R4] Computed-style A read.");
         let computedB = getComputedStyle(targetB);
+        console.log("[LDM CO554 R4] Computed-style B read.");
         let computedNonColor = getComputedStyle(targetNonColor);
+        console.log("[LDM CO554 R4] Computed-style Non-Color target read.");
         let computedRegistered = getComputedStyle(targetRegistered);
+        console.log("[LDM CO554 R4] Computed-style Registration target read.");
         let registeredAlias = findAliasNames(selectorRegistered, "--ldm-color-phase-", registeredProperty)[0] || null;
+        console.log("[LDM CO554 R4] Registration Alias resolved.", {registeredAlias});
         let propertyRules = registeredAlias ? findPropertyRule(registeredAlias) : [];
         let negativePlain = findAliasNames(selectorNegative, "--ldm-color-phase-", plainProperty);
         let negativeDerived = findAliasNames(selectorNegative, "--ldm-color-phase-", derivedProperty);
         let negativeKeyframe = outputScan.negativeKeyframeAliases;
         let nonColorAliasComputed = nonColorAlias ? computedNonColor.getPropertyValue(nonColorAlias).trim() : "";
-        let backgroundComputed = computedNonColor.backgroundColor;
+        let colorConsumerComputed = computedNonColor.color;
         let nonColorUseSiteReferencesAlias = (outputScan.entriesBySelector.get(selectorNonColor) || []).some(entry =>
-            (entry.properties.get("background-color") || "").includes("var(" + nonColorAlias + ")")
+            (entry.properties.get("width") || "").includes("var(" + nonColorAlias + ")")
         );
+        console.log("[LDM CO554 R4] All Runtime values collected.");
         report.aliases = {
             colorAliasA,
             colorAliasB,
@@ -330,7 +338,7 @@ console.log("[LDM CO554 R3] Probe started.");
             explicitA: colorAliasA ? computedA.getPropertyValue(colorAliasA).trim() : "",
             explicitB: colorAliasB ? computedB.getPropertyValue(colorAliasB).trim() : "",
             nonColorAliasValue: nonColorAliasComputed,
-            nonColorBackground: backgroundComputed,
+            colorConsumerComputed,
             inlineAliasValue: sample.inlineValue,
             originalA: computedA.getPropertyValue(sharedProperty).trim(),
             originalB: computedB.getPropertyValue(sharedProperty).trim(),
@@ -349,7 +357,7 @@ console.log("[LDM CO554 R3] Probe started.");
             inlineExplicitColorDefinition: !!sample.inlineValue,
             originalDefinitionsRemain: !!report.computed.originalA && !!report.computed.originalB,
             nonColorUseSiteUsesNonColorAlias: nonColorUseSiteReferencesAlias &&
-                !!backgroundComputed && !!nonColorAliasComputed,
+                !!colorConsumerComputed && !!nonColorAliasComputed,
             registeredAliasNameAccepted: !!registeredAlias && propertyRules.length === 1,
             registeredAliasValuePresent: !!report.computed.registeredAliasValue,
             nonColorLiteralWithoutUseSiteNotAliased: (outputScan.entriesBySelector.get(selectorNegative) || []).length > 0 && negativePlain.length === 0,
@@ -364,16 +372,17 @@ console.log("[LDM CO554 R3] Probe started.");
             keyframeFrameCount: outputScan.keyframeFrameCount,
             newOutputSheetCount: addedOutputSheets.length
         };
+        console.log("[LDM CO554 R4] Assertions complete.", report.checks);
         report.stage = "completed";
         report.pass = Object.values(report.checks).every(Boolean);
-        console[report.pass ? "log" : "error"]("[LDM CO554 R3] Final report.", report);
+        console[report.pass ? "log" : "error"]("[LDM CO554 R4] Final report.", report);
     } catch(error) {
         report.stage = "failed";
         report.error = String(error);
-        console.error("[LDM CO554 ALIAS REDESIGN]", report);
+        console.error("[LDM CO554 R4] Probe failed.", report, error?.stack || "");
     } finally {
         cleanup();
     }
 })().catch(error => {
-    console.error("[LDM CO554 R3] Uncaught Probe error.", error);
+    console.error("[LDM CO554 R4] Uncaught Probe error.", error);
 });
