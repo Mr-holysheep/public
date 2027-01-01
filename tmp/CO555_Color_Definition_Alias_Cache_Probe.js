@@ -199,7 +199,7 @@ console.log("[LDM CO555 Cache R1] Probe started.");
             console.log("[LDM CO555 Cache R1] Initial cache prerequisite failed.", report);
             return;
         }
-        let eventStartIndex = diagnostics.events.length;
+        let eventStartAt = Date.now();
         let insertIndex = style.sheet.cssRules.length;
         let insertedRuleIndex = style.sheet.insertRule(
             targetSelector + " { color: var(" + propertyName + "); }",
@@ -208,11 +208,11 @@ console.log("[LDM CO555 Cache R1] Probe started.");
         console.log("[LDM CO555 Cache R1] Use-site inserted into the existing Source Sheet.", {
             insertedRuleIndex,
             sourceRuleCount: style.sheet.cssRules.length,
-            eventStartIndex
+            eventStartAt
         });
         let refreshEvent = await waitUntil(() => {
-            let events = diagnostics.events.slice(eventStartIndex);
-            let completed = events.filter(event =>
+            let events = diagnostics.events.filter(event =>
+                event.timestamp >= eventStartAt &&
                 event.stage === "cssom-local-mutation-batch-stage-completed" &&
                 event.batchStage === "alias-refresh"
             );
@@ -222,8 +222,8 @@ console.log("[LDM CO555 Cache R1] Probe started.");
             report.stage = "failed";
             report.error = "Timed out waiting for the Use-site-only Alias refresh event.";
             report.mutation = {
-                eventCount: diagnostics.events.length - eventStartIndex,
-                latestEvents: diagnostics.events.slice(eventStartIndex).slice(-12)
+                eventCount: diagnostics.events.filter(event => event.timestamp >= eventStartAt).length,
+                latestEvents: diagnostics.events.filter(event => event.timestamp >= eventStartAt).slice(-12)
             };
             console.log("[LDM CO555 Cache R1] Alias refresh event missing.", report);
             return;
