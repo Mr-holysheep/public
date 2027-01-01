@@ -1,5 +1,5 @@
 // Run in the DevTools Main World Console after the page and LDM have settled.
-console.log("[LDM CO555 Cache R3] Probe started.");
+console.log("[LDM CO555 Cache R4] Probe started.");
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
         let deadline = Date.now() + Math.min(timeout, 3000);
@@ -39,7 +39,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         bubbles: false,
         composed: false
     }));
-    console.log("[LDM CO555 Cache R3] Build ID queries dispatched.", { requestId });
+    console.log("[LDM CO555 Cache R4] Build ID queries dispatched.", { requestId });
     let handshakeReady = await waitUntil(() => mainBuildResponse && contentBuildResponse, 3000);
     window.removeEventListener("ldm-main-build-id-response-v1-event", mainBuildHandler);
     window.removeEventListener("ldm-content-build-id-response-v1-event", contentBuildHandler);
@@ -50,7 +50,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         build: { main: actualMainBuildId, content: actualContentBuildId },
         expectedBuild: {
             main: "LDM-MAIN-20261230-MA36",
-            content: "LDM-CONTENT-20270101-CO558"
+            content: "LDM-CONTENT-20270101-CO559"
         },
         stage: "build-handshake",
         pass: false,
@@ -60,7 +60,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         mutation: {},
         error: null
     };
-    console.log("[LDM CO555 Cache R3] Build handshake response.", {
+    console.log("[LDM CO555 Cache R4] Build handshake response.", {
         handshakeReady,
         main: actualMainBuildId,
         content: actualContentBuildId
@@ -70,7 +70,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         actualContentBuildId !== report.expectedBuild.content) {
         report.error = "Build ID mismatch.";
         report.stage = "failed";
-        console.log("[LDM CO555 Cache R3] Build guard failed.", report);
+        console.log("[LDM CO555 Cache R4] Build guard failed.", report);
         alert(
             "[LDM CO555 Color Alias Cache] Build ID mismatch.\n" +
             "Expected MAIN: " + report.expectedBuild.main + "\n" +
@@ -95,7 +95,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         report.error = "Document fixture host unavailable.";
         report.stage = "failed";
         report.fixtureHost = fixtureHostStatus;
-        console.log("[LDM CO555 Cache R3] Fixture host unavailable.", report);
+        console.log("[LDM CO555 Cache R4] Fixture host unavailable.", report);
         return;
     }
     let previousProbe = globalThis.__LDM_CO555_COLOR_ALIAS_CACHE_PROBE__;
@@ -108,7 +108,8 @@ console.log("[LDM CO555 Cache R3] Probe started.");
     report.propertyName = propertyName;
     let style = document.createElement("style");
     style.setAttribute("data-ldm-co555-color-alias-cache", suffix);
-    style.textContent = hostSelector + " { " + propertyName + ": rgb(37 58 79); }";
+    style.textContent = hostSelector + " { " + propertyName + ": rgb(37 58 79); }\n" +
+        targetSelector + " { color: rgb(1 2 3); }";
     let host = document.createElement("div");
     host.className = hostSelector.slice(1);
     let target = document.createElement("div");
@@ -167,7 +168,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
     try {
         document.head.append(style);
         document.body.append(host);
-        console.log("[LDM CO555 Cache R3] Definition-only fixture inserted.", {
+        console.log("[LDM CO555 Cache R4] Definition-only fixture inserted.", {
             suffix,
             propertyName,
             hostSelector,
@@ -184,7 +185,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
                 outputSheetCount: getOutputSheets().length,
                 hostRuleCount: scanOutputSelector(hostSelector).length
             };
-            console.log("[LDM CO555 Cache R3] Initial Definition Output missing.", report);
+            console.log("[LDM CO555 Cache R4] Initial Definition Output missing.", report);
             return;
         }
         let aliasName = beforeOutput[0];
@@ -196,7 +197,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         report.aliases.initialAliasName = aliasName;
         report.computed.initialAliasValue = initialAliasValue;
         report.checks.definitionOnlyAliasReadyBeforeUseSite = !!aliasName && !!initialAliasValue;
-        console.log("[LDM CO555 Cache R3] Definition-only Alias ready.", {
+        console.log("[LDM CO555 Cache R4] Definition-only Alias ready.", {
             aliasName,
             initialAliasValue,
             initialSourceRuleCount,
@@ -205,21 +206,31 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         if(!style.sheet || !report.checks.definitionOnlyAliasReadyBeforeUseSite) {
             report.stage = "failed";
             report.error = "Definition-only Alias was not ready before adding a Use-site.";
-            console.log("[LDM CO555 Cache R3] Initial cache prerequisite failed.", report);
+            console.log("[LDM CO555 Cache R4] Initial cache prerequisite failed.", report);
             return;
         }
-        let eventStartAt = Date.now();
-        let insertIndex = style.sheet.cssRules.length;
-        let insertedRuleIndex = style.sheet.insertRule(
-            targetSelector + " { color: var(" + propertyName + "); }",
-            insertIndex
+        let sourceTargetRule = Array.from(style.sheet.cssRules).find(rule =>
+            rule?.selectorText === targetSelector && rule.style
         );
-        console.log("[LDM CO555 Cache R3] Use-site inserted into the existing Source Sheet.", {
-            insertedRuleIndex,
-            sourceRuleCount: style.sheet.cssRules.length,
+        if(!sourceTargetRule) {
+            report.stage = "failed";
+            report.error = "Existing target CSSStyleRule was not found before the Use-site mutation.";
+            console.log("[LDM CO555 Cache R4] Existing target rule missing.", report);
+            return;
+        }
+        let sourceRuleCountBeforeMutation = style.sheet.cssRules.length;
+        let previousTargetColor = sourceTargetRule.style.getPropertyValue("color");
+        let eventStartAt = Date.now();
+        sourceTargetRule.style.setProperty("color", "var(" + propertyName + ")");
+        let sourceRuleCountAfterMutation = style.sheet.cssRules.length;
+        console.log("[LDM CO555 Cache R4] Existing declaration changed into a Use-site.", {
+            previousTargetColor,
+            currentTargetColor: sourceTargetRule.style.getPropertyValue("color"),
+            sourceRuleCountBeforeMutation,
+            sourceRuleCountAfterMutation,
             eventStartAt
         });
-        let diagnosticRequestId = "CO555-CACHE-R3-" + Date.now().toString(36);
+        let diagnosticRequestId = "CO555-CACHE-R4-" + Date.now().toString(36);
         let diagnosticResponseSeen = false;
         let diagnosticBridgeBuildId = null;
         let diagnosticRecentEvents = [];
@@ -267,7 +278,7 @@ console.log("[LDM CO555 Cache R3] Probe started.");
                 latestEvents: diagnosticLatestEvents
             };
             report.fixtureHost = fixtureHostStatus;
-            console.log("[LDM CO555 Cache R3] Alias refresh event missing.", report);
+            console.log("[LDM CO555 Cache R4] Alias refresh event missing.", report);
             return;
         }
         let targetEntries = scanOutputSelector(targetSelector);
@@ -310,7 +321,9 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         };
         report.checks = {
             definitionOnlyAliasReadyBeforeUseSite: report.checks.definitionOnlyAliasReadyBeforeUseSite === true,
-            useSiteAddedWithoutAddingAnotherSourceSheet: style.sheet.cssRules.length === initialSourceRuleCount + 1,
+            useSiteMutatedWithoutChangingRuleList: sourceRuleCountBeforeMutation === initialSourceRuleCount &&
+                sourceRuleCountAfterMutation === initialSourceRuleCount &&
+                sourceTargetRule.style.getPropertyValue("color").includes("var(" + propertyName + ")"),
             useSiteOutputReferencesCachedAlias: !!targetRule,
             cacheReusedDuringUseSiteOnlyRefresh: report.mutation.definitionAliasCacheReused,
             exactVariableNameHitCache: hitNames.includes(propertyName),
@@ -326,7 +339,8 @@ console.log("[LDM CO555 Cache R3] Probe started.");
             outputSheetCount: getOutputSheets().length,
             hostRuleCount: scanOutputSelector(hostSelector).length,
             targetRuleCount: targetEntries.length,
-            insertedRuleIndex,
+            sourceRuleCountBeforeMutation,
+            sourceRuleCountAfterMutation,
             eventStage: refreshEvent.stage,
             batchStage: refreshEvent.batchStage,
             diagnosticBridgeBuildId: diagnosticBridgeBuildId
@@ -336,16 +350,16 @@ console.log("[LDM CO555 Cache R3] Probe started.");
         report.diagnosticLatestEvents = diagnosticLatestEvents;
         report.stage = "completed";
         report.pass = Object.values(report.checks).every(Boolean);
-        console.log("[LDM CO555 Cache R3] Assertions complete.", report.checks);
-        console.log("[LDM CO555 Cache R3] Final report.", report);
-        console.log("[LDM CO555 Cache R3] Final report JSON.", JSON.stringify(report));
+        console.log("[LDM CO555 Cache R4] Assertions complete.", report.checks);
+        console.log("[LDM CO555 Cache R4] Final report.", report);
+        console.log("[LDM CO555 Cache R4] Final report JSON.", JSON.stringify(report));
     } catch(error) {
         report.stage = "failed";
         report.error = String(error);
-        console.log("[LDM CO555 Cache R3] Probe failed.", report, error?.stack || "");
+        console.log("[LDM CO555 Cache R4] Probe failed.", report, error?.stack || "");
     } finally {
         cleanup();
     }
 })().catch(error => {
-    console.log("[LDM CO555 Cache R3] Uncaught Probe error.", String(error), error?.stack || "");
+    console.log("[LDM CO555 Cache R4] Uncaught Probe error.", String(error), error?.stack || "");
 });
