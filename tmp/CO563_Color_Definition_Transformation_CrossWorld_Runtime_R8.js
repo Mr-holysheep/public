@@ -171,18 +171,6 @@ console.log("[LDM CO563 R8] Color Definition Transformation Diagnostic started."
         readyState: document.readyState,
         adoptedStyleSheetCount: document.adoptedStyleSheets?.length ?? -1
     });
-    let baselineOutputSheets = new Set(Array.from(document.adoptedStyleSheets || []));
-    report.runtimeBeforeFixtures = await requestContentRuntimeDiagnostic("before-fixtures");
-    let isOutputSheet = sheet => {
-        try {
-            let marker = sheet.cssRules?.[0];
-            return typeof marker?.selectorText === "string" &&
-                marker.selectorText.startsWith(':not(*)[data-ldm-output-sheet="ldm-output-sheet-v1-');
-        } catch(error) {
-            return false;
-        }
-    };
-    let getOutputSheets = () => Array.from(document.adoptedStyleSheets || []).filter(isOutputSheet);
     let runtimeDiagnosticSequence = 0;
     let requestContentRuntimeDiagnostic = async label => {
         let requestId = "CO563-RUNTIME-" + Date.now().toString(36) + "-" + (++runtimeDiagnosticSequence);
@@ -205,6 +193,18 @@ console.log("[LDM CO563 R8] Color Definition Transformation Diagnostic started."
         window.removeEventListener("ldm-co563-runtime-diagnostic-response-v1-event", handler);
         return result;
     };
+    let baselineOutputSheets = new Set(Array.from(document.adoptedStyleSheets || []));
+    report.runtimeBeforeFixtures = await requestContentRuntimeDiagnostic("before-fixtures");
+    let isOutputSheet = sheet => {
+        try {
+            let marker = sheet.cssRules?.[0];
+            return typeof marker?.selectorText === "string" &&
+                marker.selectorText.startsWith(':not(*)[data-ldm-output-sheet="ldm-output-sheet-v1-');
+        } catch(error) {
+            return false;
+        }
+    };
+    let getOutputSheets = () => Array.from(document.adoptedStyleSheets || []).filter(isOutputSheet);
     let getOutputSheetStates = sheets => sheets.map((sheet, index) => {
         let ruleCount = null;
         let marker = null;
