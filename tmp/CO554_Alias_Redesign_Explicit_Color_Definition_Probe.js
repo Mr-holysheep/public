@@ -72,7 +72,7 @@ console.log("[LDM CO554 R3] Probe started.");
         actualContentBuildId !== report.expectedBuild.content) {
         report.error = "Build ID mismatch.";
         report.stage = "failed";
-        console.error("[LDM CO554 ALIAS REDESIGN]", report);
+        console.error("[LDM CO554 R3] Probe failed.", report);
         alert(
             "[LDM CO554 Alias Redesign] Build ID mismatch.\n" +
             "Expected MAIN: " + report.expectedBuild.main + "\n" +
@@ -214,6 +214,7 @@ console.log("[LDM CO554 R3] Probe started.");
         let outputScan = {
             entriesBySelector: new Map([...selectors].map(selector => [selector, []])),
             negativeKeyframeAliases: [],
+            keyframeFrameCount: 0,
             visitedRuleCount: 0,
             scannedSheetCount: 0,
             sheetRuleCounts: []
@@ -230,7 +231,8 @@ console.log("[LDM CO554 R3] Probe started.");
                     }
                     outputScan.entriesBySelector.get(selectorText).push({ rule, properties });
                 }
-                if(/^(?:from|to|[\\d.]+%)$/i.test(selectorText) && rule.style) {
+                if(/^(?:from|to|[0-9.]+%)$/i.test(selectorText) && rule.style) {
+                    outputScan.keyframeFrameCount++;
                     let keyframeTail = "-" + encodeName(keyframeProperty);
                     for(let index = 0; index < rule.style.length; index++) {
                         let name = rule.style.item(index);
@@ -339,8 +341,9 @@ console.log("[LDM CO554 R3] Probe started.");
         };
         report.checks = {
             explicitColorDefinitionWithoutUseSite: !!report.computed.explicitA && !!report.computed.explicitB,
-            sameVariableSameColorAliasAcrossSheets: colorAliasA === colorAliasB,
-            phaseSpecificAliasNames: colorAliasNonColor !== nonColorAlias &&
+            sameVariableSameColorAliasAcrossSheets: !!colorAliasA && !!colorAliasB && colorAliasA === colorAliasB,
+            phaseSpecificAliasNames: !!colorAliasNonColor && !!nonColorAlias &&
+                colorAliasNonColor !== nonColorAlias &&
                 colorAliasNonColor.startsWith("--ldm-color-phase-") &&
                 nonColorAlias.startsWith("--ldm-non-color-phase-"),
             inlineExplicitColorDefinition: !!sample.inlineValue,
@@ -349,15 +352,16 @@ console.log("[LDM CO554 R3] Probe started.");
                 !!backgroundComputed && !!nonColorAliasComputed,
             registeredAliasNameAccepted: !!registeredAlias && propertyRules.length === 1,
             registeredAliasValuePresent: !!report.computed.registeredAliasValue,
-            nonColorLiteralWithoutUseSiteNotAliased: negativePlain.length === 0,
-            varBasedDefinitionNotInExplicitFastPath: negativeDerived.length === 0,
-            keyframeDefinitionRemainsOutsideFastPath: negativeKeyframe.length === 0
+            nonColorLiteralWithoutUseSiteNotAliased: (outputScan.entriesBySelector.get(selectorNegative) || []).length > 0 && negativePlain.length === 0,
+            varBasedDefinitionNotInExplicitFastPath: (outputScan.entriesBySelector.get(selectorNegative) || []).length > 0 && negativeDerived.length === 0,
+            keyframeDefinitionRemainsOutsideFastPath: outputScan.keyframeFrameCount > 0 && negativeKeyframe.length === 0
         };
         report.outputSheetCount = getOutputSheets().length;
         report.outputDiagnostics = {
             scannedSheetCount: outputScan.scannedSheetCount,
             sheetRuleCounts: outputScan.sheetRuleCounts,
             visitedRuleCount: outputScan.visitedRuleCount,
+            keyframeFrameCount: outputScan.keyframeFrameCount,
             newOutputSheetCount: addedOutputSheets.length
         };
         report.stage = "completed";
