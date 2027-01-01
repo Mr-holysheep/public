@@ -76,7 +76,12 @@
         );
         return;
     }
-    if(!document.head || !document.body || !Array.isArray(Array.from(document.adoptedStyleSheets || []))) {
+    let adoptedStyleSheetsAvailable = false;
+    try {
+        adoptedStyleSheetsAvailable = !!document.adoptedStyleSheets &&
+            typeof document.adoptedStyleSheets[Symbol.iterator] === "function";
+    } catch(error) {}
+    if(!document.head || !document.body || !adoptedStyleSheetsAvailable) {
         report.error = "Document fixture host or adoptedStyleSheets unavailable.";
         report.stage = "failed";
         console.error("[LDM CO554 ALIAS REDESIGN]", report);
@@ -222,10 +227,17 @@
             let colorB = findAliasNames(selectorB, "--ldm-color-phase-", sharedProperty);
             let colorNonColor = findAliasNames(selectorNonColor, "--ldm-color-phase-", nonColorProperty);
             let nonColor = findAliasNames(selectorNonColor, "--ldm-non-color-phase-", nonColorProperty);
-            let inlineColor = colorA[0]
-                ? colorA[0].slice(0, colorA[0].indexOf("-" + encodeName(sharedProperty)) -
-                    ("--ldm-color-phase-".length))
-                : null;
+            let inlineColor = null;
+            if(colorA[0]) {
+                let phasePrefix = "--ldm-color-phase-";
+                let encodedTail = "-" + encodeName(sharedProperty);
+                if(colorA[0].startsWith(phasePrefix) && colorA[0].endsWith(encodedTail)) {
+                    inlineColor = colorA[0].slice(
+                        phasePrefix.length,
+                        colorA[0].length - encodedTail.length
+                    );
+                }
+            }
             let inlineAlias = inlineColor
                 ? "--ldm-color-phase-" + inlineColor + "-" + encodeName(inlineProperty)
                 : null;
@@ -261,18 +273,16 @@
         let keyframeTail = "-" + encodeName(keyframeProperty);
         let visitKeyframes = rules => {
             for(let rule of Array.from(rules || [])) {
-                if(rule?.cssRules) {
-                    let selectorText = rule.selectorText || "";
-                    if(/^(?:from|to|[\d.]+%)$/i.test(selectorText) && rule.style) {
-                        for(let index = 0; index < rule.style.length; index++) {
-                            let name = rule.style.item(index);
-                            if(name.startsWith("--ldm-color-phase-") && name.endsWith(keyframeTail)) {
-                                negativeKeyframe.push(name);
-                            }
+                let selectorText = rule?.selectorText || "";
+                if(/^(?:from|to|[\\d.]+%)$/i.test(selectorText) && rule.style) {
+                    for(let index = 0; index < rule.style.length; index++) {
+                        let name = rule.style.item(index);
+                        if(name.startsWith("--ldm-color-phase-") && name.endsWith(keyframeTail)) {
+                            negativeKeyframe.push(name);
                         }
                     }
-                    visitKeyframes(rule.cssRules);
                 }
+                if(rule?.cssRules) visitKeyframes(rule.cssRules);
             }
         };
         for(let sheet of getOutputSheets()) {
