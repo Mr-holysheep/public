@@ -76,7 +76,7 @@ console.log("[LDM CO563 R8] Color Definition Transformation Diagnostic started."
         build: { main: actualMainBuildId, content: actualContentBuildId },
         expectedBuild: {
             main: "LDM-MAIN-20261230-MA36",
-            content: "LDM-CONTENT-20270101-CO570"
+            content: "LDM-CONTENT-20270101-CO571"
         },
         stage: "build-handshake",
         pass: false,
@@ -553,27 +553,28 @@ console.log("[LDM CO563 R8] Color Definition Transformation Diagnostic started."
             }
         };
         report.diagnostic = diagnosticSnapshot;
-        report.stage = "consumer-diagnostic";
-        report.pass = false;
-        report.error = "Diagnostic snapshot only; consumer phase-reference condition requires inspection.";
-        console.log("[LDM CO563 R8] Consumer diagnostic snapshot.", diagnosticSnapshot);
         report.runtimeAfterConsumerMutation = await requestContentRuntimeDiagnostic("after-consumer-mutation");
-        console.log("[LDM CO563 R8] Consumer diagnostic snapshot JSON.", JSON.stringify(report));
-        return;
-        let colorFinal = consumerReady.colorAliases[0];
-        let nonColorFinalAfterConsumer = consumerReady.nonColorAliases[0];
-        let colorComputed = getComputedStyle(targetC).color;
-        let backgroundComputed = getComputedStyle(targetC).backgroundColor;
-        report.aliases.afterConsumer = { colorFinal, nonColorFinal: nonColorFinalAfterConsumer };
-        report.values.afterConsumer = { colorComputed, backgroundComputed };
-        report.checks.sameVariableHasDistinctPhaseAliases =
-            !!colorFinal && !!nonColorFinalAfterConsumer && colorFinal !== nonColorFinalAfterConsumer;
-        report.checks.colorUseSiteUsesColorPhaseAlias = consumerReady.entries.some(entry =>
-            (entry.properties.get("color") || "").includes("var(" + colorFinal + ")")
-        );
-        report.checks.nonColorUseSiteUsesNonColorPhaseAlias = consumerReady.entries.some(entry =>
-            (entry.properties.get("background-color") || "").includes("var(" + nonColorFinalAfterConsumer + ")")
-        );
+        let consumerMapping = report.runtimeAfterConsumerMutation?.aliasMappingDiagnostic || null;
+        let cacheStats = consumerMapping?.cacheStats || {};
+        let findPhaseAlias = entries =>
+            entries?.find(([name]) => name === finalProperty)?.[1] || null;
+        let colorFinal = findPhaseAlias(consumerMapping?.colorAliasByName);
+        let nonColorFinalAfterConsumer = findPhaseAlias(consumerMapping?.nonColorAliasByName);
+        let consumerColorValue = consumerDeclarations.find(entry =>
+            Object.prototype.hasOwnProperty.call(entry.declarations, "color")
+        )?.declarations.color || "";
+        let consumerBackgroundValue = consumerDeclarations.find(entry =>
+            Object.prototype.hasOwnProperty.call(entry.declarations, "background-color")
+        )?.declarations["background-color"] || "";
+        let aliasDefinitionNames = new Set(aliasDefinitions.map(entry => entry.property));
+        let colorFinalAliasValue = colorFinal
+            ? diagnosticSnapshot.computed.referencedAliasValuesOnTargetC[colorFinal] || ""
+            : "";
+        let nonColorFinalAliasValue = nonColorFinalAfterConsumer
+            ? diagnosticSnapshot.computed.referencedAliasValuesOnTargetC[nonColorFinalAfterConsumer] || ""
+            : "";
+        let colorComputed = diagnosticSnapshot.computed.targetCColor;
+        let backgroundComputed = diagnosticSnapshot.computed.targetCBackgroundColor;
         let outputSheetsAfterMutation = getOutputSheets();
         let definitionOutputSheetAAfter = outputSheetsAfterMutation.find(sheet =>
             selectorEntries([sheet], selectorA).length
@@ -587,8 +588,47 @@ console.log("[LDM CO563 R8] Color Definition Transformation Diagnostic started."
         let definitionOutputValuesAfter = {
             toneAliasValue: nonColorTone ? findPropertyValue(outputSheetsAfterMutation, selectorA, nonColorTone) : "",
             derivedAliasValue: nonColorDerived ? findPropertyValue(outputSheetsAfterMutation, selectorB, nonColorDerived) : "",
-            finalAliasValue: nonColorFinalAfterConsumer ? findPropertyValue(outputSheetsAfterMutation, selectorB, nonColorFinalAfterConsumer) : ""
+            finalAliasValue: nonColorFinalAfterConsumer
+                ? findPropertyValue(outputSheetsAfterMutation, selectorB, nonColorFinalAfterConsumer)
+                : ""
         };
+        let nonColorCacheHitNames = new Set(cacheStats.nonColorDefinitionAliasCacheHitNames || []);
+        let expectedNonColorCacheNames = [
+            baseProperty,
+            toneProperty,
+            derivedProperty,
+            finalProperty
+        ];
+        let runtimeRoot = report.runtimeAfterConsumerMutation?.root || {};
+        report.aliases.afterConsumer = {
+            colorFinal,
+            nonColorFinal: nonColorFinalAfterConsumer
+        };
+        report.values.afterConsumer = {
+            colorComputed,
+            backgroundComputed,
+            colorFinalAliasValue,
+            nonColorFinalAliasValue
+        };
+        report.values.definitionOutputValuesAfterMutation = definitionOutputValuesAfter;
+        report.cacheDiagnostics = cacheStats;
+        report.checks.sameVariableHasDistinctPhaseAliases =
+            !!colorFinal && !!nonColorFinalAfterConsumer && colorFinal !== nonColorFinalAfterConsumer;
+        report.checks.colorUseSiteUsesColorPhaseAlias =
+            !!colorFinal && consumerColorValue.includes("var(" + colorFinal + ")");
+        report.checks.nonColorUseSiteUsesNonColorPhaseAlias =
+            !!nonColorFinalAfterConsumer &&
+            consumerBackgroundValue.includes("var(" + nonColorFinalAfterConsumer + ")");
+        report.checks.colorFinalAliasDefinitionExists =
+            !!colorFinal && aliasDefinitionNames.has(colorFinal);
+        report.checks.nonColorFinalAliasDefinitionExists =
+            !!nonColorFinalAfterConsumer && aliasDefinitionNames.has(nonColorFinalAfterConsumer);
+        report.checks.colorFinalAliasValueResolves = !!colorFinalAliasValue;
+        report.checks.nonColorFinalAliasValueResolves = !!nonColorFinalAliasValue;
+        report.checks.colorComputedValueUpdated =
+            !!colorComputed && colorComputed !== "rgb(1, 2, 3)";
+        report.checks.backgroundComputedValueUpdated =
+            !!backgroundComputed && backgroundComputed !== "rgb(4, 5, 6)";
         report.checks.sourceRuleCountUnchanged =
             report.sourceMutation.sourceRuleCountBefore === report.sourceMutation.sourceRuleCountAfter;
         report.checks.definitionOutputSheetsNotRebuilt =
@@ -602,10 +642,41 @@ console.log("[LDM CO563 R8] Color Definition Transformation Diagnostic started."
             Object.entries(definitionOutputValuesBefore).every(([key, value]) =>
                 value === definitionOutputValuesAfter[key]
             );
-        report.values.definitionOutputValuesAfterMutation = definitionOutputValuesAfter;
+        report.checks.documentMappingCurrent =
+            Number.isFinite(runtimeRoot.documentSnapshotRevision) &&
+            runtimeRoot.documentSnapshotRevision === runtimeRoot.mappedRevision;
+        report.checks.outputSheetsComplete =
+            runtimeRoot.outputBuildStatus === "built" &&
+            runtimeRoot.missingOutputSheetIDs?.length === 0 &&
+            runtimeRoot.sourceSheetIDsPendingAfterBuild?.length === 0;
+        report.checks.definitionAliasCacheStatsAvailable =
+            !!consumerMapping && !!consumerMapping.cacheStats;
+        report.checks.colorDefinitionAliasCacheReused =
+            cacheStats.definitionAliasCacheReused === true;
+        report.checks.colorCachedDefinitionValuesReused =
+            Number(cacheStats.cachedDefinitionValueCount) >= 2;
+        report.checks.nonColorDefinitionAliasCacheReused =
+            cacheStats.nonColorDefinitionAliasCacheReused === true;
+        report.checks.nonColorDefinitionAliasCacheReady =
+            cacheStats.nonColorDefinitionAliasCacheReady === true &&
+            Number(cacheStats.nonColorDefinitionAliasCacheValueCount) >= 4;
+        report.checks.nonColorDefinitionAliasCacheUseSiteHit =
+            Number(cacheStats.nonColorDefinitionAliasCacheUseSiteCount) > 0 &&
+            Number(cacheStats.nonColorDefinitionAliasCacheNameHitCount) > 0;
+        report.checks.nonColorDefinitionAliasCacheHitFixtureChain =
+            expectedNonColorCacheNames.every(name => nonColorCacheHitNames.has(name));
+        report.checks.nonColorCachedDefinitionValuesReused =
+            Number(cacheStats.nonColorCachedDefinitionValueCount) >= 4;
         report.pass = Object.values(report.checks).every(Boolean);
         report.stage = report.pass ? "completed" : "failed";
-        if(!report.pass) report.error = "One or more dual-phase consumer assertions failed.";
+        report.error = report.pass
+            ? null
+            : "One or more consumer, output synchronization, or definition cache assertions failed.";
+        console.log("[LDM CO563 R8] Consumer and cache assertions.", {
+            pass: report.pass,
+            checks: report.checks,
+            cacheStats
+        });
         console.log("[LDM CO563 R8] Final report.", report);
         console.log("[LDM CO563 R8] Final report JSON.", JSON.stringify(report));
     } catch(error) {
