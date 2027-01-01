@@ -1,5 +1,5 @@
 // Run in the DevTools Main World Console after the page and LDM have settled.
-console.log("[LDM CO555 Cache R2] Probe started.");
+console.log("[LDM CO555 Cache R3] Probe started.");
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
         let deadline = Date.now() + Math.min(timeout, 3000);
@@ -39,7 +39,7 @@ console.log("[LDM CO555 Cache R2] Probe started.");
         bubbles: false,
         composed: false
     }));
-    console.log("[LDM CO555 Cache R2] Build ID queries dispatched.", { requestId });
+    console.log("[LDM CO555 Cache R3] Build ID queries dispatched.", { requestId });
     let handshakeReady = await waitUntil(() => mainBuildResponse && contentBuildResponse, 3000);
     window.removeEventListener("ldm-main-build-id-response-v1-event", mainBuildHandler);
     window.removeEventListener("ldm-content-build-id-response-v1-event", contentBuildHandler);
@@ -50,7 +50,7 @@ console.log("[LDM CO555 Cache R2] Probe started.");
         build: { main: actualMainBuildId, content: actualContentBuildId },
         expectedBuild: {
             main: "LDM-MAIN-20261230-MA36",
-            content: "LDM-CONTENT-20270101-CO556"
+            content: "LDM-CONTENT-20270101-CO557"
         },
         stage: "build-handshake",
         pass: false,
@@ -60,7 +60,7 @@ console.log("[LDM CO555 Cache R2] Probe started.");
         mutation: {},
         error: null
     };
-    console.log("[LDM CO555 Cache R2] Build handshake response.", {
+    console.log("[LDM CO555 Cache R3] Build handshake response.", {
         handshakeReady,
         main: actualMainBuildId,
         content: actualContentBuildId
@@ -70,7 +70,7 @@ console.log("[LDM CO555 Cache R2] Probe started.");
         actualContentBuildId !== report.expectedBuild.content) {
         report.error = "Build ID mismatch.";
         report.stage = "failed";
-        console.log("[LDM CO555 Cache R2] Build guard failed.", report);
+        console.log("[LDM CO555 Cache R3] Build guard failed.", report);
         alert(
             "[LDM CO555 Color Alias Cache] Build ID mismatch.\n" +
             "Expected MAIN: " + report.expectedBuild.main + "\n" +
@@ -95,7 +95,7 @@ console.log("[LDM CO555 Cache R2] Probe started.");
         report.error = "Document fixture host unavailable.";
         report.stage = "failed";
         report.fixtureHost = fixtureHostStatus;
-        console.log("[LDM CO555 Cache R2] Fixture host unavailable.", report);
+        console.log("[LDM CO555 Cache R3] Fixture host unavailable.", report);
         return;
     }
     let previousProbe = globalThis.__LDM_CO555_COLOR_ALIAS_CACHE_PROBE__;
@@ -167,7 +167,7 @@ console.log("[LDM CO555 Cache R2] Probe started.");
     try {
         document.head.append(style);
         document.body.append(host);
-        console.log("[LDM CO555 Cache R2] Definition-only fixture inserted.", {
+        console.log("[LDM CO555 Cache R3] Definition-only fixture inserted.", {
             suffix,
             propertyName,
             hostSelector,
@@ -184,7 +184,7 @@ console.log("[LDM CO555 Cache R2] Probe started.");
                 outputSheetCount: getOutputSheets().length,
                 hostRuleCount: scanOutputSelector(hostSelector).length
             };
-            console.log("[LDM CO555 Cache R2] Initial Definition Output missing.", report);
+            console.log("[LDM CO555 Cache R3] Initial Definition Output missing.", report);
             return;
         }
         let aliasName = beforeOutput[0];
@@ -196,7 +196,7 @@ console.log("[LDM CO555 Cache R2] Probe started.");
         report.aliases.initialAliasName = aliasName;
         report.computed.initialAliasValue = initialAliasValue;
         report.checks.definitionOnlyAliasReadyBeforeUseSite = !!aliasName && !!initialAliasValue;
-        console.log("[LDM CO555 Cache R2] Definition-only Alias ready.", {
+        console.log("[LDM CO555 Cache R3] Definition-only Alias ready.", {
             aliasName,
             initialAliasValue,
             initialSourceRuleCount,
@@ -205,7 +205,7 @@ console.log("[LDM CO555 Cache R2] Probe started.");
         if(!style.sheet || !report.checks.definitionOnlyAliasReadyBeforeUseSite) {
             report.stage = "failed";
             report.error = "Definition-only Alias was not ready before adding a Use-site.";
-            console.log("[LDM CO555 Cache R2] Initial cache prerequisite failed.", report);
+            console.log("[LDM CO555 Cache R3] Initial cache prerequisite failed.", report);
             return;
         }
         let eventStartAt = Date.now();
@@ -214,14 +214,16 @@ console.log("[LDM CO555 Cache R2] Probe started.");
             targetSelector + " { color: var(" + propertyName + "); }",
             insertIndex
         );
-        console.log("[LDM CO555 Cache R2] Use-site inserted into the existing Source Sheet.", {
+        console.log("[LDM CO555 Cache R3] Use-site inserted into the existing Source Sheet.", {
             insertedRuleIndex,
             sourceRuleCount: style.sheet.cssRules.length,
             eventStartAt
         });
-        let diagnosticRequestId = "CO555-CACHE-R2-" + Date.now().toString(36);
+        let diagnosticRequestId = "CO555-CACHE-R3-" + Date.now().toString(36);
         let diagnosticResponseSeen = false;
         let diagnosticBridgeBuildId = null;
+        let diagnosticRecentEvents = [];
+        let diagnosticLatestEvents = [];
         let refreshEvent = null;
         let diagnosticResponseHandler = event => {
             if(event.target !== window || typeof event.detail !== "string") return;
@@ -230,6 +232,8 @@ console.log("[LDM CO555 Cache R2] Probe started.");
             if(payload?.protocol !== 1 || payload.requestId !== diagnosticRequestId) return;
             diagnosticResponseSeen = true;
             diagnosticBridgeBuildId = payload.buildId || null;
+            diagnosticRecentEvents = Array.isArray(payload.recentEvents) ? payload.recentEvents : [];
+            diagnosticLatestEvents = Array.isArray(payload.latestEvents) ? payload.latestEvents : [];
             if(payload.buildId === report.expectedBuild.content && payload.event) {
                 refreshEvent = payload.event;
             }
@@ -258,10 +262,12 @@ console.log("[LDM CO555 Cache R2] Probe started.");
                 diagnosticBridgeResponseSeen: diagnosticResponseSeen,
                 diagnosticBridgeBuildId: diagnosticBridgeBuildId,
                 requestId: diagnosticRequestId,
-                sinceTimestamp: eventStartAt
+                sinceTimestamp: eventStartAt,
+                recentEvents: diagnosticRecentEvents,
+                latestEvents: diagnosticLatestEvents
             };
             report.fixtureHost = fixtureHostStatus;
-            console.log("[LDM CO555 Cache R2] Alias refresh event missing.", report);
+            console.log("[LDM CO555 Cache R3] Alias refresh event missing.", report);
             return;
         }
         let targetEntries = scanOutputSelector(targetSelector);
@@ -326,18 +332,20 @@ console.log("[LDM CO555 Cache R2] Probe started.");
             diagnosticBridgeBuildId: diagnosticBridgeBuildId
         };
         report.fixtureHost = fixtureHostStatus;
+        report.diagnosticRecentEvents = diagnosticRecentEvents;
+        report.diagnosticLatestEvents = diagnosticLatestEvents;
         report.stage = "completed";
         report.pass = Object.values(report.checks).every(Boolean);
-        console.log("[LDM CO555 Cache R2] Assertions complete.", report.checks);
-        console.log("[LDM CO555 Cache R2] Final report.", report);
-        console.log("[LDM CO555 Cache R2] Final report JSON.", JSON.stringify(report));
+        console.log("[LDM CO555 Cache R3] Assertions complete.", report.checks);
+        console.log("[LDM CO555 Cache R3] Final report.", report);
+        console.log("[LDM CO555 Cache R3] Final report JSON.", JSON.stringify(report));
     } catch(error) {
         report.stage = "failed";
         report.error = String(error);
-        console.log("[LDM CO555 Cache R2] Probe failed.", report, error?.stack || "");
+        console.log("[LDM CO555 Cache R3] Probe failed.", report, error?.stack || "");
     } finally {
         cleanup();
     }
 })().catch(error => {
-    console.log("[LDM CO555 Cache R2] Uncaught Probe error.", String(error), error?.stack || "");
+    console.log("[LDM CO555 Cache R3] Uncaught Probe error.", String(error), error?.stack || "");
 });
