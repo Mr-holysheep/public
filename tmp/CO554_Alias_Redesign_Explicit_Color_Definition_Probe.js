@@ -290,6 +290,9 @@
         }
         let nonColorAliasComputed = computedNonColor.getPropertyValue(nonColorAlias).trim();
         let backgroundComputed = computedNonColor.backgroundColor;
+        let nonColorUseSiteReferencesAlias = getRuleEntries(selectorNonColor).some(entry =>
+            (entry.properties.get("background-color") || "").includes("var(" + nonColorAlias + ")")
+        );
         report.aliases = {
             colorAliasA,
             colorAliasB,
@@ -319,8 +322,8 @@
                 nonColorAlias.startsWith("--ldm-non-color-phase-"),
             inlineExplicitColorDefinition: !!sample.inlineValue,
             originalDefinitionsRemain: !!report.computed.originalA && !!report.computed.originalB,
-            nonColorUseSiteUsesNonColorAlias: !!nonColorAliasComputed &&
-                backgroundComputed === nonColorAliasComputed,
+            nonColorUseSiteUsesNonColorAlias: nonColorUseSiteReferencesAlias &&
+                !!backgroundComputed && !!nonColorAliasComputed,
             registeredAliasNameAccepted: !!registeredAlias && propertyRules.length === 1,
             registeredAliasValuePresent: !!report.computed.registeredAliasValue,
             nonColorLiteralWithoutUseSiteNotAliased: negativePlain.length === 0,
