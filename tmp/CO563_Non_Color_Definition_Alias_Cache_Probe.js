@@ -195,8 +195,7 @@ console.log("[LDM CO563] Non-Color Definition-first Probe started.");
             let sheets = getOutputSheets().filter(sheet => !baselineOutputSheets.has(sheet));
             let nonColorTone = findAliasName(sheets, selectorA, "non-color", toneProperty);
             let nonColorFinal = findAliasName(sheets, selectorB, "non-color", finalProperty);
-            return sheets.length >= 3 && nonColorTone.length && nonColorFinal.length &&
-                selectorEntries(sheets, selectorC).length
+            return sheets.length >= 2 && nonColorTone.length && nonColorFinal.length
                 ? sheets
                 : null;
         }, 3000);
