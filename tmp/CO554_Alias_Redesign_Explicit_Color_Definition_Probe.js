@@ -1,5 +1,5 @@
 // Run in the DevTools Main World Console after the page and LDM have settled.
-console.log("[LDM CO554 R2] Probe started.");
+console.log("[LDM CO554 R3] Probe started.");
 (async () => {
     let waitUntil = async (callback, timeout = 3000) => {
         let deadline = Date.now() + Math.min(timeout, 3000);
@@ -39,13 +39,13 @@ console.log("[LDM CO554 R2] Probe started.");
         bubbles: false,
         composed: false
     }));
-    console.log("[LDM CO554 R2] Build ID queries dispatched.", { requestId });
+    console.log("[LDM CO554 R3] Build ID queries dispatched.", { requestId });
     let handshakeReady = await waitUntil(() => mainBuildResponse && contentBuildResponse, 1000);
     window.removeEventListener("ldm-main-build-id-response-v1-event", mainBuildHandler);
     window.removeEventListener("ldm-content-build-id-response-v1-event", contentBuildHandler);
     let actualMainBuildId = mainBuildResponse?.buildId || "(no response)";
     let actualContentBuildId = contentBuildResponse?.buildId || "(no response)";
-    console.log("[LDM CO554 R2] Build handshake response.", {
+    console.log("[LDM CO554 R3] Build handshake response.", {
         handshakeReady,
         main: actualMainBuildId,
         content: actualContentBuildId
@@ -91,10 +91,10 @@ console.log("[LDM CO554 R2] Probe started.");
     if(!document.head || !document.body || !adoptedStyleSheetsAvailable) {
         report.error = "Document fixture host or adoptedStyleSheets unavailable.";
         report.stage = "failed";
-        console.error("[LDM CO554 R2] Fixture host unavailable.", report);
+        console.error("[LDM CO554 R3] Fixture host unavailable.", report);
         return;
     }
-    console.log("[LDM CO554 R2] Document fixture host ready.");
+    console.log("[LDM CO554 R3] Document fixture host ready.");
     let previousProbe = globalThis.__LDM_CO554_ALIAS_REDESIGN_PROBE__;
     try { previousProbe?.cleanup?.(); } catch(error) {}
     let suffix = Date.now().toString(36);
@@ -120,6 +120,7 @@ console.log("[LDM CO554 R2] Probe started.");
         keyframeProperty,
         inlineProperty
     };
+    let baselineAdoptedStyleSheetObjects = new Set(Array.from(document.adoptedStyleSheets || []));
     let styleA = document.createElement("style");
     let styleB = document.createElement("style");
     styleA.setAttribute("data-ldm-co554-alias-probe", "a-" + suffix);
@@ -172,9 +173,9 @@ console.log("[LDM CO554 R2] Probe started.");
             targetRegistered,
             targetInline
         );
-        console.log("[LDM CO554 R2] Fixtures inserted; waiting for Alias Output.", {
+        console.log("[LDM CO554 R3] Fixtures inserted; waiting for new Output Sheets.", {
             suffix,
-            outputSheetCount: Array.from(document.adoptedStyleSheets || []).length
+            baselineAdoptedStyleSheetCount: baselineAdoptedStyleSheetObjects.size
         });
         let encodeName = name => Array.from(name, character =>
             character.codePointAt(0).toString(16)
@@ -189,30 +190,72 @@ console.log("[LDM CO554 R2] Probe started.");
             }
         };
         let getOutputSheets = () => Array.from(document.adoptedStyleSheets || []).filter(isOutputSheet);
-        let getRuleEntries = selector => {
-            let entries = [];
-            let visit = rules => {
-                for(let rule of Array.from(rules || [])) {
-                    if(rule?.selectorText === selector && rule.style) {
-                        let properties = new Map();
-                        for(let index = 0; index < rule.style.length; index++) {
-                            let name = rule.style.item(index);
-                            properties.set(name, rule.style.getPropertyValue(name));
-                        }
-                        entries.push({ rule, properties });
-                    }
-                    if(rule?.cssRules) visit(rule.cssRules);
-                }
+        let addedOutputSheets = await waitUntil(() => {
+            let added = getOutputSheets().filter(sheet => !baselineAdoptedStyleSheetObjects.has(sheet));
+            return added.length >= 2 ? added : null;
+        }, 3000);
+        if(!addedOutputSheets || addedOutputSheets.length < 2) {
+            report.stage = "failed";
+            report.error = "Timed out waiting for the two Fixture Output Sheets.";
+            report.outputDiagnostics = {
+                baselineAdoptedStyleSheetCount: baselineAdoptedStyleSheetObjects.size,
+                currentAdoptedStyleSheetCount: Array.from(document.adoptedStyleSheets || []).length,
+                currentOutputSheetCount: getOutputSheets().length,
+                addedOutputSheetCount: getOutputSheets().filter(sheet => !baselineAdoptedStyleSheetObjects.has(sheet)).length
             };
-            for(let sheet of getOutputSheets()) {
-                try { visit(sheet.cssRules); } catch(error) {}
-            }
-            return entries;
+            console.error("[LDM CO554 R3] Output Sheet wait failed.", report);
+            return;
+        }
+        console.log("[LDM CO554 R3] New Output Sheets detected.", {
+            addedOutputSheetCount: addedOutputSheets.length,
+            currentOutputSheetCount: getOutputSheets().length
+        });
+        let selectors = new Set([selectorA, selectorB, selectorNonColor, selectorNegative, selectorRegistered]);
+        let outputScan = {
+            entriesBySelector: new Map([...selectors].map(selector => [selector, []])),
+            negativeKeyframeAliases: [],
+            visitedRuleCount: 0,
+            scannedSheetCount: 0,
+            sheetRuleCounts: []
         };
+        let visitOutputRules = rules => {
+            for(let rule of Array.from(rules || [])) {
+                outputScan.visitedRuleCount++;
+                let selectorText = rule?.selectorText || "";
+                if(selectors.has(selectorText) && rule.style) {
+                    let properties = new Map();
+                    for(let index = 0; index < rule.style.length; index++) {
+                        let name = rule.style.item(index);
+                        properties.set(name, rule.style.getPropertyValue(name));
+                    }
+                    outputScan.entriesBySelector.get(selectorText).push({ rule, properties });
+                }
+                if(/^(?:from|to|[\\d.]+%)$/i.test(selectorText) && rule.style) {
+                    let keyframeTail = "-" + encodeName(keyframeProperty);
+                    for(let index = 0; index < rule.style.length; index++) {
+                        let name = rule.style.item(index);
+                        if(name.startsWith("--ldm-color-phase-") && name.endsWith(keyframeTail)) {
+                            outputScan.negativeKeyframeAliases.push(name);
+                        }
+                    }
+                }
+                if(rule?.cssRules) visitOutputRules(rule.cssRules);
+            }
+        };
+        for(let sheet of addedOutputSheets) {
+            try {
+                let rules = sheet.cssRules;
+                outputScan.scannedSheetCount++;
+                outputScan.sheetRuleCounts.push(rules?.length || 0);
+                visitOutputRules(rules);
+            } catch(error) {
+                outputScan.sheetRuleCounts.push("read-error:" + String(error));
+            }
+        }
         let findAliasNames = (selector, phasePrefix, propertyName) => {
             let tail = "-" + encodeName(propertyName);
             let names = new Set();
-            for(let entry of getRuleEntries(selector)) {
+            for(let entry of outputScan.entriesBySelector.get(selector) || []) {
                 for(let name of entry.properties.keys()) {
                     if(name.startsWith(phasePrefix) && name.endsWith(tail)) names.add(name);
                 }
@@ -221,89 +264,56 @@ console.log("[LDM CO554 R2] Probe started.");
         };
         let findPropertyRule = aliasName => {
             let found = [];
-            let visit = rules => {
-                for(let rule of Array.from(rules || [])) {
-                    if(rule?.name === aliasName &&
-                        typeof rule.syntax === "string" &&
-                        typeof rule.inherits === "boolean") found.push(rule);
-                    if(rule?.cssRules) visit(rule.cssRules);
-                }
-            };
             for(let sheet of getOutputSheets()) {
-                try { visit(sheet.cssRules); } catch(error) {}
+                try {
+                    for(let rule of Array.from(sheet.cssRules || [])) {
+                        if(rule?.name === aliasName &&
+                            typeof rule.syntax === "string" &&
+                            typeof rule.inherits === "boolean") found.push(rule);
+                    }
+                } catch(error) {}
             }
             return found;
         };
-        let sample = await waitUntil(() => {
-            let colorA = findAliasNames(selectorA, "--ldm-color-phase-", sharedProperty);
-            let colorB = findAliasNames(selectorB, "--ldm-color-phase-", sharedProperty);
-            let colorNonColor = findAliasNames(selectorNonColor, "--ldm-color-phase-", nonColorProperty);
-            let nonColor = findAliasNames(selectorNonColor, "--ldm-non-color-phase-", nonColorProperty);
-            let inlineColor = null;
-            if(colorA[0]) {
-                let phasePrefix = "--ldm-color-phase-";
-                let encodedTail = "-" + encodeName(sharedProperty);
-                if(colorA[0].startsWith(phasePrefix) && colorA[0].endsWith(encodedTail)) {
-                    inlineColor = colorA[0].slice(
-                        phasePrefix.length,
-                        colorA[0].length - encodedTail.length
-                    );
-                }
+        let colorA = findAliasNames(selectorA, "--ldm-color-phase-", sharedProperty);
+        let colorB = findAliasNames(selectorB, "--ldm-color-phase-", sharedProperty);
+        let colorNonColor = findAliasNames(selectorNonColor, "--ldm-color-phase-", nonColorProperty);
+        let nonColor = findAliasNames(selectorNonColor, "--ldm-non-color-phase-", nonColorProperty);
+        let inlineAlias = null;
+        for(let index = 0; index < targetInline.style.length; index++) {
+            let name = targetInline.style.item(index);
+            if(name.startsWith("--ldm-color-phase-") && name.endsWith("-" + encodeName(inlineProperty))) {
+                inlineAlias = name;
+                break;
             }
-            let inlineAlias = inlineColor
-                ? "--ldm-color-phase-" + inlineColor + "-" + encodeName(inlineProperty)
-                : null;
-            let inlineValue = inlineAlias
-                ? getComputedStyle(targetInline).getPropertyValue(inlineAlias).trim()
-                : "";
-            return colorA.length && colorB.length && colorNonColor.length &&
-                nonColor.length && inlineValue
-                ? { colorA, colorB, colorNonColor, nonColor, inlineAlias, inlineValue }
-                : null;
-        }, 3000);
-        if(!sample) {
-            report.stage = "failed";
-            report.error = "Timed out waiting for explicit Color and Non-Color Alias outputs.";
-            report.outputSheetCount = getOutputSheets().length;
-            console.error("[LDM CO554 R2] Alias output wait failed.", report);
-            return;
         }
-        console.log("[LDM CO554 R2] Alias Output detected.", sample);
-        let colorAliasA = sample.colorA[0];
-        let colorAliasB = sample.colorB[0];
-        let colorAliasNonColor = sample.colorNonColor[0];
-        let nonColorAlias = sample.nonColor[0];
+        let inlineValue = inlineAlias
+            ? getComputedStyle(targetInline).getPropertyValue(inlineAlias).trim()
+            : "";
+        let sample = { colorA, colorB, colorNonColor, nonColor, inlineAlias, inlineValue };
+        console.log("[LDM CO554 R3] Targeted Output CSSOM scan complete.", {
+            scannedSheetCount: outputScan.scannedSheetCount,
+            sheetRuleCounts: outputScan.sheetRuleCounts,
+            visitedRuleCount: outputScan.visitedRuleCount,
+            selectorEntryCounts: Object.fromEntries([...outputScan.entriesBySelector].map(([selector, entries]) => [selector, entries.length])),
+            aliases: sample
+        });
+        let colorAliasA = sample.colorA[0] || null;
+        let colorAliasB = sample.colorB[0] || null;
+        let colorAliasNonColor = sample.colorNonColor[0] || null;
+        let nonColorAlias = sample.nonColor[0] || null;
         let computedA = getComputedStyle(targetA);
         let computedB = getComputedStyle(targetB);
         let computedNonColor = getComputedStyle(targetNonColor);
         let computedRegistered = getComputedStyle(targetRegistered);
-        let computedInline = getComputedStyle(targetInline);
         let registeredAlias = findAliasNames(selectorRegistered, "--ldm-color-phase-", registeredProperty)[0] || null;
         let propertyRules = registeredAlias ? findPropertyRule(registeredAlias) : [];
         let negativePlain = findAliasNames(selectorNegative, "--ldm-color-phase-", plainProperty);
         let negativeDerived = findAliasNames(selectorNegative, "--ldm-color-phase-", derivedProperty);
-        let negativeKeyframe = [];
-        let keyframeTail = "-" + encodeName(keyframeProperty);
-        let visitKeyframes = rules => {
-            for(let rule of Array.from(rules || [])) {
-                let selectorText = rule?.selectorText || "";
-                if(/^(?:from|to|[\\d.]+%)$/i.test(selectorText) && rule.style) {
-                    for(let index = 0; index < rule.style.length; index++) {
-                        let name = rule.style.item(index);
-                        if(name.startsWith("--ldm-color-phase-") && name.endsWith(keyframeTail)) {
-                            negativeKeyframe.push(name);
-                        }
-                    }
-                }
-                if(rule?.cssRules) visitKeyframes(rule.cssRules);
-            }
-        };
-        for(let sheet of getOutputSheets()) {
-            try { visitKeyframes(sheet.cssRules); } catch(error) {}
-        }
-        let nonColorAliasComputed = computedNonColor.getPropertyValue(nonColorAlias).trim();
+        let negativeKeyframe = outputScan.negativeKeyframeAliases;
+        let nonColorAliasComputed = nonColorAlias ? computedNonColor.getPropertyValue(nonColorAlias).trim() : "";
         let backgroundComputed = computedNonColor.backgroundColor;
-        let nonColorUseSiteReferencesAlias = getRuleEntries(selectorNonColor).some(entry =>
+        let nonColorUseSiteReferencesAlias = (outputScan.entriesBySelector.get(selectorNonColor) || []).some(entry =>
             (entry.properties.get("background-color") || "").includes("var(" + nonColorAlias + ")")
         );
         report.aliases = {
@@ -315,8 +325,8 @@ console.log("[LDM CO554 R2] Probe started.");
             inlineAlias: sample.inlineAlias
         };
         report.computed = {
-            explicitA: computedA.getPropertyValue(colorAliasA).trim(),
-            explicitB: computedB.getPropertyValue(colorAliasB).trim(),
+            explicitA: colorAliasA ? computedA.getPropertyValue(colorAliasA).trim() : "",
+            explicitB: colorAliasB ? computedB.getPropertyValue(colorAliasB).trim() : "",
             nonColorAliasValue: nonColorAliasComputed,
             nonColorBackground: backgroundComputed,
             inlineAliasValue: sample.inlineValue,
@@ -344,9 +354,15 @@ console.log("[LDM CO554 R2] Probe started.");
             keyframeDefinitionRemainsOutsideFastPath: negativeKeyframe.length === 0
         };
         report.outputSheetCount = getOutputSheets().length;
+        report.outputDiagnostics = {
+            scannedSheetCount: outputScan.scannedSheetCount,
+            sheetRuleCounts: outputScan.sheetRuleCounts,
+            visitedRuleCount: outputScan.visitedRuleCount,
+            newOutputSheetCount: addedOutputSheets.length
+        };
         report.stage = "completed";
         report.pass = Object.values(report.checks).every(Boolean);
-        console[report.pass ? "log" : "error"]("[LDM CO554 R2] Final report.", report);
+        console[report.pass ? "log" : "error"]("[LDM CO554 R3] Final report.", report);
     } catch(error) {
         report.stage = "failed";
         report.error = String(error);
@@ -355,5 +371,5 @@ console.log("[LDM CO554 R2] Probe started.");
         cleanup();
     }
 })().catch(error => {
-    console.error("[LDM CO554 R2] Uncaught Probe error.", error);
+    console.error("[LDM CO554 R3] Uncaught Probe error.", error);
 });
