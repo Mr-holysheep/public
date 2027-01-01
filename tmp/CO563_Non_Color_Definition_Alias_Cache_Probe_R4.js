@@ -270,11 +270,14 @@ console.log("[LDM CO563 R4] Non-Color Definition-first Consumer Diagnostic start
     };
     try {
         document.head.append(styleA, styleB, styleC);
-        document.body.append(targetA, targetC);
+        document.body.append(targetA);
         targetA.append(targetB);
+        targetB.append(targetC);
         report.fixtureHierarchy = {
             targetAContainsTargetB: targetA.contains(targetB),
-            targetBParentIsTargetA: targetB.parentElement === targetA
+            targetBParentIsTargetA: targetB.parentElement === targetA,
+            targetBContainsTargetC: targetB.contains(targetC),
+            targetCParentIsTargetB: targetC.parentElement === targetB
         };
         console.log("[LDM CO563 R4] Fixtures appended.", {
             sourceSheetCount: [styleA.sheet, styleB.sheet, styleC.sheet].filter(Boolean).length,
