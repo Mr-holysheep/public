@@ -439,7 +439,12 @@ console.log("[LDM CO577 ShadowRoot R2] Definition-first Alias Cache probe starte
     let definitionMutationResult = await waitForProbeRoot(root =>
         root.mapping?.ready === true &&
         root.output?.definition?.status === "built" &&
-        root.output.definition.mappingCurrent === true,
+        root.output.definition.mappingCurrent === true &&
+        root.mapping?.definitions?.some(item =>
+            item.property === baseProperty && item.rawValue?.includes("80 100 120")
+        ) &&
+        getComputedStyle(consumerD).color !== colorBeforeDefinitionMutation &&
+        getComputedStyle(consumerD).backgroundColor !== backgroundBeforeDefinitionMutation,
         "definition-mutation-cache-invalidation"
     );
     if(!definitionMutationResult.root) {
