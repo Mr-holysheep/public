@@ -1,4 +1,4 @@
-// Run in the DevTools Main World Console after loading Content CO583.
+// Run in the DevTools Main World Console after loading Content CO584.
 // ShadowRoot processing must be ON and the page must have been reloaded after changing the setting.
 console.log("[LDM CO577 ShadowRoot R3] Definition-first Alias Cache probe started.");
 (async () => {
