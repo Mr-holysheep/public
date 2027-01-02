@@ -259,9 +259,29 @@ let runProbe = async () => {
         );
         outputParentRule = findStyleRule(sharedOutputSheet,"." + parentClass);
         outputKeyframesRule = findKeyframesRule(sharedOutputSheet);
+        report.initialContext = {
+            sourceRules:{
+                mediaFound:!!sourceMediaRule,
+                mediaConstructor:sourceMediaRule?.constructor?.name || null,
+                parentFound:!!sourceParentRule,
+                parentSelector:sourceParentRule?.selectorText || null,
+                keyframesFound:!!sourceKeyframesRule,
+                keyframesName:sourceKeyframesRule?.name || null
+            },
+            outputRules:{
+                mediaFound:!!outputMediaRule,
+                mediaConstructor:outputMediaRule?.constructor?.name || null,
+                mediaCondition:outputMediaRule?.conditionText || null,
+                parentFound:!!outputParentRule,
+                parentSelector:outputParentRule?.selectorText || null,
+                keyframesFound:!!outputKeyframesRule,
+                keyframesName:outputKeyframesRule?.name || null
+            }
+        };
+        progress("initial-rule-context-resolved",report.initialContext);
         if(!sourceMediaRule || !sourceParentRule || !sourceKeyframesRule ||
             !outputMediaRule || !outputParentRule || !outputKeyframesRule) {
-            throw new Error("initial-source-or-output-rule-context-unavailable");
+            throw new Error("initial-source-or-output-rule-context-unavailable:" + JSON.stringify(report.initialContext));
         }
         report.capabilities = {
             groupingInsertRule:typeof sourceMediaRule.insertRule === "function",
