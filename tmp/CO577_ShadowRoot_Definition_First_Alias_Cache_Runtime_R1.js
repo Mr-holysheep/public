@@ -120,7 +120,7 @@ console.log("[LDM CO577 ShadowRoot R1] Definition-first Alias Cache probe starte
     nodeA.append(nodeB);
     nodeB.append(consumerC, consumerD);
     shadowRoot.append(styleA, styleB, styleC, styleD, nodeA);
-    document.documentElement.append(host);
+    (document.body || document.documentElement).append(host);
     let cleanup = () => host.remove();
     globalThis.__LDM_CO577_SHADOWROOT_ALIAS_CACHE_PROBE__ = {
         cleanup,
