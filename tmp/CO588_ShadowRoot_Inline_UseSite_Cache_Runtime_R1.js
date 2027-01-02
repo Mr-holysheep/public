@@ -1,6 +1,6 @@
-// Run in the DevTools Main World Console after loading Content CO587.
+// Run in the DevTools Main World Console after loading Content CO588.
 // ShadowRoot processing must be ON and the page must have been reloaded after changing the setting.
-console.log("[LDM CO588 ShadowRoot Inline R1] Definition-first Alias Cache probe started.");
+console.log("[LDM CO588 ShadowRoot Inline R1] Inline Use-site Cache probe started.");
 let progress = (stage, detail = null) => console.info("[LDM CO588 ShadowRoot Inline R1] Progress:", stage, detail);
 (async () => {
     let delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -53,7 +53,7 @@ let progress = (stage, detail = null) => console.info("[LDM CO588 ShadowRoot Inl
     if(!handshake || mainBuild.buildId !== expectedBuild.main || contentBuild.buildId !== expectedBuild.content) {
         let mismatch = { expectedBuild, actualBuild: { main: mainBuild?.buildId || null, content: contentBuild?.buildId || null } };
         console.error("[LDM CO588 ShadowRoot Inline R1] Build mismatch. Probe stopped.", mismatch);
-        alert("LDM CO577 ShadowRoot R4 Build mismatch. Check console.");
+        alert("LDM CO588 ShadowRoot Inline R1 Build mismatch. Check console.");
         return;
     }
     progress("build-handshake-passed", { main: mainBuild.buildId, content: contentBuild.buildId });
