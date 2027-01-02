@@ -20,7 +20,7 @@ let runProbe = async () => {
         };
         step(count);
     });
-    let progress = (stage,detail = null) => console.log("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12] Progress:",stage,detail);
+    let progress = (stage,detail = null) => console.log("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12R2] Progress:",stage,detail);
     let report = {
         test:"CO593 ShadowRoot Shared Output Nested Grouping Style Rule and Keyframes R12",
         stage:"build-handshake",
@@ -69,7 +69,7 @@ let runProbe = async () => {
             "Reload the extension and refresh the page, then rerun the probe.";
         report.stage = "build-mismatch";
         report.error = message;
-        console.error("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12] Build mismatch. Probe stopped.",report);
+        console.error("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12R2] Build mismatch. Probe stopped.",report);
         alert(message);
         return;
     }
@@ -530,14 +530,14 @@ let runProbe = async () => {
             ).length,
             pass:report.pass
         });
-        console.log("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12] Final report.",report);
-        console.log("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12] Final report JSON.",JSON.stringify(report));
+        console.log("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12R2] Final report.",report);
+        console.log("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12R2] Final report JSON.",JSON.stringify(report));
     } catch(error) {
         report.stage = "failed";
         report.error = String(error);
         cleanup();
-        console.error("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12] Unhandled error.",error);
-        console.error("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12] Final report JSON.",JSON.stringify(report));
+        console.error("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12R2] Unhandled error.",error);
+        console.error("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12R2] Final report JSON.",JSON.stringify(report));
     }
 };
-void runProbe().catch(error => console.error("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12] Fatal error.",error));
+void runProbe().catch(error => console.error("[LDM CO593 ShadowRoot Nested Rules and Keyframes R12R2] Fatal error.",error));
