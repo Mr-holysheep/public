@@ -6,7 +6,7 @@ console.log("[LDM CO577 ShadowRoot R1] Definition-first Alias Cache probe starte
     let waitUntil = async (callback, timeout = 2800) => {
         let deadline = Date.now() + Math.min(timeout, 3000);
         while(Date.now() <= deadline) {
-            let result = callback();
+            let result = await callback();
             if(result) return result;
             await delay(40);
         }
